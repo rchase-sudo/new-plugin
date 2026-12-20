@@ -52,6 +52,7 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
     l.add (pf ("in_gain", "Input", -24.0f, 24.0f, 0.0f, "dB"), pf ("out_gain", "Output", -36.0f, 12.0f, -6.0f, "dB"),
            pc ("in_chan", "Input Channel", { "Left / 1", "Right / 2", "Both" }, 0),
            pc ("quality", "Oversampling", { "4x", "8x" }, 0));
+    l.add (pf ("transpose", "Transpose", -12.0f, 12.0f, 0.0f, "st", 0.0f, 1.0f), pb ("transpose_hq", "Transpose High Quality", true));
     l.add (pb ("gate_on", "Gate", true), pf ("gate_thresh", "Gate Threshold", -90.0f, -20.0f, -58.0f, "dB"));
 
     l.add (pb ("mv_on", "Multi Voicer", false), pf ("mv_dry", "Voicer Dry", 0.0f, 1.0f, 1.0f),
@@ -146,7 +147,8 @@ void ApolloAudioProcessor::prepareOversampledChain (int quality)
     const double osFs = fs * (quality == 0 ? 4.0 : 8.0);
     od1.prepare (osFs); od2.prepare (osFs); amp.prepare (osFs);
     oversamplers[quality]->reset();
-    pendingLatency.store ((int) std::lround (oversamplers[quality]->getLatencyInSamples()));
+    osLatency = (int) std::lround (oversamplers[quality]->getLatencyInSamples());
+    pendingLatency.store (osLatency + (transposeState > 0 ? transposer[transposeState - 1].latency() : 0));
 }
 
 void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -157,6 +159,9 @@ void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
 
     gate.prepare (fs); voicer.prepare (fs); comp.prepare (fs); eq.prepare (fs);
     chorus.prepare (fs); delay.prepare (fs); reverb.prepare (fs);
+    transposer[0].prepare (fs, false); transposer[1].prepare (fs, true);
+    tunerLp.setCutoff (2500.0, fs); tunerLp.reset(); tunerPhase = 0; muteGain.prepare (fs, 15.0f); muteGain.snap (1.0f);
+    transposeState = 0;
     cabLoCut.reset(); cabHiCut.reset();
     micType = { -1, -1 };
     for (auto& chain : micEq) for (auto& b : chain) b.reset();
@@ -277,6 +282,18 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
     const bool eqOn = p ("eq_on") > 0.5f, choOn = p ("cho_on") > 0.5f, dlyOn = p ("dly_on") > 0.5f, revOn = p ("rev_on") > 0.5f;
 
     gate.setThresholdDb (p ("gate_thresh"));
+    {
+        const float st = std::round (p ("transpose"));
+        const int want = std::abs (st) < 0.5f ? 0 : (p ("transpose_hq") > 0.5f ? 2 : 1);
+        if (want != transposeState)
+        {
+            transposeState = want; fadeIn = 0;
+            if (want > 0) transposer[want - 1].reset();
+            pendingLatency.store (osLatency + (want > 0 ? transposer[want - 1].latency() : 0));
+            triggerAsyncUpdate();
+        }
+        if (transposeState > 0) transposer[transposeState - 1].setSemitones (st);
+    }
     voicer.set (p ("mv_dry"), std::round (p ("mv1_semi")), p ("mv1_level"), std::round (p ("mv2_semi")), p ("mv2_level"));
     comp.setTimes (p ("comp_attack"), p ("comp_release"));
     comp.set (p ("comp_thresh"), p ("comp_ratio"), p ("comp_makeup"), p ("comp_mix"));
@@ -324,16 +341,33 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
 
     // ---------- input, gate, voicer, compressor (base rate) ----------
     float inPeak = 0.0f;
+    const bool tunerOn = tunerActive.load();
+    int tunerCount = 0;
+    muteGain.set (tunerOn && tunerMute.load() ? 0.0f : 1.0f);
     for (int i = 0; i < n; ++i)
     {
         float x = mono[i] * inGain.next();
         inPeak = std::max (inPeak, std::abs (x));
+        if (tunerOn)
+        {
+            const float lp = (float) tunerLp.lp (x);
+            if (++tunerPhase >= tunerDecimation) { tunerPhase = 0; if (tunerCount < (int) tunerScratch.size()) tunerScratch[(size_t) tunerCount++] = lp; }
+        }
+        if (transposeState > 0) x = transposer[transposeState - 1].process (x);
         if (gateOn)  x = gate.process (x);
         if (mvOn)    x = voicer.process (x);
         if (compOn)  x = comp.process (x);
         mono[i] = x;
     }
     meterIn.store (inPeak);
+    if (tunerCount > 0)
+    {
+        int s1, n1, s2, n2;
+        tunerFifo.prepareToWrite (tunerCount, s1, n1, s2, n2);
+        if (n1 > 0) std::copy (tunerScratch.begin(), tunerScratch.begin() + n1, tunerData.begin() + s1);
+        if (n2 > 0) std::copy (tunerScratch.begin() + n1, tunerScratch.begin() + n1 + n2, tunerData.begin() + s2);
+        tunerFifo.finishedWrite (n1 + n2);
+    }
     gateGainMeter.store (gateOn ? gate.currentGain() : 1.0f);
     compGrMeter.store (compOn ? comp.gainReductionDb() : 0.0f);
 
@@ -392,7 +426,7 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         if (choOn) chorus.process (a, b, a, b);
         if (dlyOn) delay.process (a, b, a, b);
         if (revOn) reverb.process (a, b, a, b);
-        const float g = outGain.next();
+        const float g = outGain.next() * muteGain.next();
         a *= g; b *= g;
         // safety limiter: transparent below -1.5 dBFS, never exceeds full scale
         auto lim = [] (float v) noexcept { const float t = 0.84f, av = std::abs (v); if (av <= t) return v; const float o = (av - t) / (1.0f - t); return std::copysign (t + (1.0f - t) * std::tanh (o), v); };
@@ -417,7 +451,7 @@ void ApolloAudioProcessor::setCurrentProgram (int index)
     const auto& ps = getFactoryPresets();
     if (! juce::isPositiveAndBelow (index, (int) ps.size())) return;
     currentProgram = index;
-    static const juce::StringArray keep { "in_gain", "out_gain", "in_chan", "quality" };   // rig-level settings survive preset changes
+    static const juce::StringArray keep { "in_gain", "out_gain", "in_chan", "quality", "transpose", "transpose_hq" };   // rig-level settings survive preset changes
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
             if (! keep.contains (rp->getParameterID()))

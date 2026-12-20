@@ -5,6 +5,7 @@
 #include "dsp/Pedals.h"
 #include "dsp/Effects.h"
 #include "dsp/MultiVoicer.h"
+#include "dsp/Transposer.h"
 
 struct FactoryPreset
 {
@@ -45,6 +46,13 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, gateGainMeter { 1.0f }, compGrMeter { 0.0f };
 
+    // tuner: decimated raw input (before transpose) for the editor's pitch detector
+    static constexpr int tunerDecimation = 4;
+    std::atomic<bool> tunerActive { false }, tunerMute { true };
+    juce::AbstractFifo tunerFifo { 16384 };
+    std::vector<float> tunerData = std::vector<float> (16384, 0.0f);
+    double getTunerRate() const noexcept { return fs / tunerDecimation; }
+
     void loadUserIR (const juce::File&);
     juce::String getUserIRName() const;
     static const std::vector<FactoryPreset>& getFactoryPresets();
@@ -82,6 +90,10 @@ private:
     std::array<int, 2> micType { -1, -1 };
     apollo::Smooth micMix, roomMix;
     apollo::Reverb room;
+    apollo::Transposer transposer[2];        // [0] low latency, [1] high quality
+    int transposeState = 0;                  // 0 off, 1 low latency, 2 high quality
+    int osLatency = 0;
+    apollo::OnePole tunerLp; int tunerPhase = 0; std::array<float, 2048> tunerScratch {}; apollo::Smooth muteGain;
     void setMic (int slot, int type);
     apollo::Smooth inGain, outGain, cabLevel;
     std::array<apollo::Smooth, 6> ampSmooth;

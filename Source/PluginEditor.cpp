@@ -1,6 +1,8 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include "Updater.h"
+#include "dsp/PitchDetector.h"
+using apollo::PitchDetector;
 #include <complex>
 
 using APVTS = juce::AudioProcessorValueTreeState;
@@ -1815,24 +1817,208 @@ public:
         addAndMakeVisible (gate);
         gateAtt = std::make_unique<APVTS::ButtonAttachment> (s, "gate_on", gate);
         addAndMakeVisible (gateKnob);
-        setSize (300, 236);
+        smooth.setButtonText ("SMOOTH TRANSPOSE"); smooth.setColour (juce::ToggleButton::tickColourId, accent); smooth.setColour (juce::ToggleButton::textColourId, text);
+        addAndMakeVisible (smooth);
+        smoothAtt = std::make_unique<APVTS::ButtonAttachment> (s, "transpose_hq", smooth);
+        setSize (300, 296);
     }
     void paint (Graphics& g) override
     {
         g.setColour (text); g.setFont (display (15.0f, true, 0.08f)); g.drawText ("SETTINGS", 0, 0, 200, 22, juce::Justification::centredLeft);
         sectionLabel (g, "Guitar input", { 0, 34, 140, 14 });
         sectionLabel (g, "Oversampling", { 160, 34, 140, 14 });
-        g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (0, 96, getWidth(), 1);
+        g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (0, 96, getWidth(), 1); g.fillRect (0, 222, getWidth(), 1);
+        g.setColour (textDim); g.setFont (font (10.5f));
+        g.drawText ("Off: tighter feel. On: smoother on held chords.", 0, 276, getWidth(), 16, juce::Justification::centredLeft);
     }
     void resized() override
     {
         source.setBounds (0, 52, 146, 32); quality.setBounds (160, 52, 140, 32);
         gate.setBounds (0, 132, 150, 28);
         gateKnob.setBounds (190, 108, 84, 100);
+        smooth.setBounds (0, 252, 220, 28);
     }
 private:
     juce::ComboBox source, quality; std::unique_ptr<APVTS::ComboBoxAttachment> sourceAtt, qualityAtt;
-    juce::ToggleButton gate; std::unique_ptr<APVTS::ButtonAttachment> gateAtt; Knob gateKnob;
+    juce::ToggleButton gate, smooth; std::unique_ptr<APVTS::ButtonAttachment> gateAtt, smoothAtt; Knob gateKnob;
+};
+
+//==============================================================================
+// Tuner and transpose widgets
+//==============================================================================
+class TunerPanel final : public juce::Component
+{
+public:
+    explicit TunerPanel (ApolloAudioProcessor& p) : proc (p)
+    {
+        mute.setButtonText ("MUTE OUTPUT"); mute.setColour (juce::ToggleButton::tickColourId, accent); mute.setColour (juce::ToggleButton::textColourId, text);
+        mute.setToggleState (proc.tunerMute.load(), juce::dontSendNotification);
+        mute.onClick = [this] { proc.tunerMute.store (mute.getToggleState()); };
+        addAndMakeVisible (mute);
+        close.setButtonText ("DONE"); close.onClick = [this] { if (onClose) onClose(); };
+        addAndMakeVisible (close);
+        for (auto* b : { &refDown, &refUp }) addAndMakeVisible (b);
+        refDown.setButtonText ("-"); refUp.setButtonText ("+");
+        refDown.onClick = [this] { refHz = juce::jmax (420, refHz - 1); repaint(); };
+        refUp.onClick   = [this] { refHz = juce::jmin (460, refHz + 1); repaint(); };
+    }
+    std::function<void()> onClose;
+
+    void tick()
+    {
+        int s1, n1, s2, n2;
+        const int ready = proc.tunerFifo.getNumReady();
+        proc.tunerFifo.prepareToRead (ready, s1, n1, s2, n2);
+        if (n1 > 0) det.push (proc.tunerData.data() + s1, n1, proc.getTunerRate());
+        if (n2 > 0) det.push (proc.tunerData.data() + s2, n2, proc.getTunerRate());
+        proc.tunerFifo.finishedRead (n1 + n2);
+        const float f = det.detect();
+        if (f > 0.0f)
+        {
+            const float midi = 69.0f + 12.0f * std::log2 (f / (float) refHz);
+            const int note = (int) std::lround (midi);
+            const float c = (midi - (float) note) * 100.0f;
+            if (note != lastNote) { cents = c; lastNote = note; } else cents += 0.35f * (c - cents);
+            freq = f; holdFrames = 12;
+        }
+        else if (holdFrames > 0 && --holdFrames == 0) lastNote = -1;
+        repaint();
+    }
+    void paint (Graphics& g) override
+    {
+        g.setColour (Colours::black.withAlpha (0.55f)); g.fillAll();
+        const auto box = panel.toFloat();
+        ornatePanel (g, box, 16.0f, 77);
+        g.setGradientFill (goldGrad (box)); g.setFont (display (18.0f, true, 0.3f));
+        g.drawText ("TUNER", box.withHeight (44.0f).translated (0.0f, 10.0f), juce::Justification::centred);
+        const bool has = lastNote >= 0;
+        const bool inTune = has && std::abs (cents) < 3.0f;
+        const auto c = PointF (box.getCentreX(), box.getY() + 210.0f);
+        const float R = 150.0f;
+        // scale
+        for (int i = -50; i <= 50; i += 5)
+        {
+            const float a = juce::degreesToRadians ((float) i * 1.2f);
+            const bool major = i % 25 == 0;
+            const float r0 = R - (major ? 18.0f : 10.0f);
+            g.setColour ((i == 0 ? Colour (0xff59e07a) : goldMid).withAlpha (major ? 0.95f : 0.5f));
+            g.drawLine (c.x + std::sin (a) * r0, c.y - std::cos (a) * r0, c.x + std::sin (a) * R, c.y - std::cos (a) * R, major ? 2.0f : 1.2f);
+        }
+        g.setColour (textDim); g.setFont (font (10.0f, W::SemiBold));
+        for (int i : { -50, -25, 25, 50 })
+        {
+            const float a = juce::degreesToRadians ((float) i * 1.2f);
+            g.drawText ((i > 0 ? "+" : "") + juce::String (i), Rectangle<float> (c.x + std::sin (a) * (R + 16.0f) - 16.0f, c.y - std::cos (a) * (R + 16.0f) - 7.0f, 32.0f, 14.0f), juce::Justification::centred);
+        }
+        // needle
+        if (has)
+        {
+            const float a = juce::degreesToRadians (juce::jlimit (-50.0f, 50.0f, cents) * 1.2f);
+            const Colour col = inTune ? Colour (0xff59e07a) : (std::abs (cents) < 15.0f ? accent : Colour (0xffff6a3a));
+            const PointF tip (c.x + std::sin (a) * (R - 4.0f), c.y - std::cos (a) * (R - 4.0f));
+            glow (g, tip, 22.0f, col, 0.6f);
+            g.setColour (col); g.drawLine (c.x, c.y, tip.x, tip.y, 3.0f);
+        }
+        g.setGradientFill (goldGrad ({ c.x - 8.0f, c.y - 8.0f, 16.0f, 16.0f })); g.fillEllipse (c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f);
+        // note name
+        static const char* const names[12] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const auto noteR = Rectangle<float> (box.getX(), c.y - 112.0f, box.getWidth(), 70.0f);
+        if (has)
+        {
+            g.setFont (display (66.0f, true, 0.02f));
+            if (inTune) glowText (g, names[lastNote % 12], noteR, juce::Justification::centred, Colour (0xff59e07a), 3.0f);
+            g.setGradientFill (inTune ? ColourGradient (Colour (0xffb9ffcc), 0.0f, noteR.getY(), Colour (0xff3fcf6a), 0.0f, noteR.getBottom(), false) : goldGrad (noteR.reduced (0.0f, 10.0f)));
+            g.drawText (names[lastNote % 12], noteR, juce::Justification::centred);
+            g.setColour (textDim); g.setFont (font (13.0f, W::Medium));
+            g.drawText (juce::String (lastNote / 12 - 1) + "   " + juce::String (freq, 1) + " Hz   " + (cents >= 0.0f ? "+" : "") + juce::String (cents, 1) + " cents",
+                        Rectangle<float> (box.getX(), c.y + 16.0f, box.getWidth(), 18.0f), juce::Justification::centred);
+        }
+        else
+        {
+            g.setColour (textDim); g.setFont (font (14.0f, W::Medium));
+            g.drawText ("Play a string", noteR, juce::Justification::centred);
+        }
+        g.setColour (text.withAlpha (0.85f)); g.setFont (font (12.0f, W::SemiBold, 0.08f));
+        g.drawText ("A4 = " + juce::String (refHz) + " Hz", refDown.getRight() + 4, refDown.getY(), refUp.getX() - refDown.getRight() - 8, refDown.getHeight(), juce::Justification::centred);
+    }
+    void resized() override
+    {
+        panel = Rectangle<int> (0, 0, 460, 360).withCentre (getLocalBounds().getCentre().translated (0, 40));
+        const int by = panel.getBottom() - 54;
+        mute.setBounds (panel.getX() + 26, by, 150, 28);
+        refDown.setBounds (panel.getCentreX() - 76, by + 1, 26, 26);
+        refUp.setBounds (panel.getCentreX() + 50, by + 1, 26, 26);
+        close.setBounds (panel.getRight() - 112, by, 86, 28);
+    }
+    void mouseUp (const juce::MouseEvent& e) override { if (! panel.contains (e.getPosition()) && onClose) onClose(); }
+private:
+    ApolloAudioProcessor& proc; PitchDetector det;
+    juce::ToggleButton mute; juce::TextButton close, refDown, refUp;
+    Rectangle<int> panel; int refHz = 440, lastNote = -1, holdFrames = 0; float cents = 0.0f, freq = 0.0f;
+};
+
+/** Header control: < TRANSPOSE -2 > (semitones). Click the value to reset. */
+class TransposeControl final : public juce::Component
+{
+public:
+    explicit TransposeControl (APVTS& s) : state (s) { setRepaintsOnMouseActivity (true); }
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        const int st = (int) std::lround (state.getRawParameterValue ("transpose")->load());
+        g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (st != 0 ? accent.withAlpha (0.8f) : Colours::white.withAlpha (0.28f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
+        const float aw = 24.0f;
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto ar = side ? r.withLeft (r.getRight() - aw) : r.withWidth (aw);
+            const bool hot = isMouseOver() && ar.contains (getMouseXYRelative().toFloat());
+            const auto c = ar.getCentre();
+            Path p;
+            if (side) { p.startNewSubPath (c.x - 2.5f, c.y - 4.5f); p.lineTo (c.x + 2.5f, c.y); p.lineTo (c.x - 2.5f, c.y + 4.5f); }
+            else      { p.startNewSubPath (c.x + 2.5f, c.y - 4.5f); p.lineTo (c.x - 2.5f, c.y); p.lineTo (c.x + 2.5f, c.y + 4.5f); }
+            g.setColour (hot ? text : textDim); g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        g.setColour (textDim); g.setFont (font (9.5f, W::SemiBold, 0.16f));
+        g.drawText ("TRANSPOSE", getLocalBounds().withTrimmedLeft (28), juce::Justification::centredLeft);
+        g.setColour (st != 0 ? accent : text); g.setFont (font (13.0f, W::SemiBold));
+        g.drawText ((st > 0 ? "+" : "") + juce::String (st), getLocalBounds().withTrimmedRight (30), juce::Justification::centredRight);
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const int st = (int) std::lround (state.getRawParameterValue ("transpose")->load());
+        if (e.x < 26)                      setParam (state, "transpose", (float) juce::jmax (-12, st - 1));
+        else if (e.x > getWidth() - 26)    setParam (state, "transpose", (float) juce::jmin (12, st + 1));
+        else                               setParam (state, "transpose", 0.0f);
+        repaint();
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        const int st = (int) std::lround (state.getRawParameterValue ("transpose")->load());
+        setParam (state, "transpose", (float) juce::jlimit (-12, 12, st + (w.deltaY > 0 ? 1 : -1))); repaint();
+    }
+private:
+    APVTS& state;
+};
+
+class TunerButton final : public juce::Button
+{
+public:
+    TunerButton() : juce::Button ("Tuner") {}
+    void paintButton (Graphics& g, bool over, bool down) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (Colours::white.withAlpha (down ? 0.16f : (over ? 0.08f : 0.0f))); g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (Colours::white.withAlpha (0.28f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
+        const PointF c (r.getX() + 16.0f, r.getCentreY());          // tuning fork
+        g.setColour (over ? ui::text : ui::textDim);
+        g.drawLine (c.x - 3.0f, c.y - 7.0f, c.x - 3.0f, c.y + 1.0f, 1.6f); g.drawLine (c.x + 3.0f, c.y - 7.0f, c.x + 3.0f, c.y + 1.0f, 1.6f);
+        Path u; u.addCentredArc (c.x, c.y + 1.0f, 3.0f, 3.0f, 0.0f, juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi * 3.0f, true);
+        g.strokePath (u, juce::PathStrokeType (1.6f)); g.drawLine (c.x, c.y + 4.0f, c.x, c.y + 8.0f, 1.6f);
+        g.setFont (font (10.5f, W::SemiBold, 0.16f));
+        g.drawText ("TUNER", r.withTrimmedLeft (28.0f), juce::Justification::centredLeft);
+    }
 };
 
 class TabBar final : public juce::Component
@@ -1876,6 +2062,8 @@ private:
 class ApolloAudioProcessorEditor::Content final : public juce::Component
 {
 public:
+    ~Content() override { proc.tunerActive.store (false); }
+
     explicit Content (ApolloAudioProcessor& pr)
         : proc (pr), rig (pr),
           pedals ("Pre", "Pedals", "", Colour (0xff3fcf8a)),
@@ -1883,7 +2071,7 @@ public:
           fx ("Post", "Effects", "", Colour (0xff3fa8ff)),
           inKnob (pr.apvts, "in_gain", "", "ampk"), outKnob (pr.apvts, "out_gain", "", "ampk"),
           prev (IconButton::prev), next (IconButton::next), more (IconButton::dots),
-          updater (JucePlugin_VersionString)
+          updater (JucePlugin_VersionString), transpose (pr.apvts), tuner (pr)
     {
         auto& s = pr.apvts;
         pedals.board.add (new Pedal (s, "Harmony", "Multi Voicer", "AP-01", "mv_on", Colour (0xff3fcf8a),
@@ -1909,6 +2097,10 @@ public:
         prev.onClick = [this] { stepPreset (-1); }; next.onClick = [this] { stepPreset (1); };
         more.onClick = [this] { showMoreMenu(); };
         for (auto* b : { &prev, &next, &more }) addAndMakeVisible (b);
+        addAndMakeVisible (transpose); addAndMakeVisible (tunerButton);
+        tunerButton.onClick = [this] { setTuner (true); };
+        tuner.onClose = [this] { setTuner (false); };
+        addChildComponent (tuner);
         for (auto* k : { &inKnob, &outKnob }) { k->setStyle ("ampk", goldMid); addAndMakeVisible (k); }
 
         // over-the-air updates
@@ -1970,6 +2162,8 @@ public:
         }
         auto decay = [] (float& v, float in) { v = in > v ? in : v * 0.86f; };
         decay (mIn, proc.meterIn.load()); decay (mOut, proc.meterOut.load());
+        if (tuner.isVisible()) tuner.tick();
+        transpose.repaint();
         repaint (inMeter.expanded (3)); repaint (outMeter.expanded (3));
     }
 
@@ -2040,6 +2234,9 @@ public:
         next.setBounds (744, 136, 26, 26);
         more.setBounds (776, 136, 30, 26);
         tabs.setBounds (340, 175, 600, 27);
+        transpose.setBounds (306, 136, 162, 26);
+        tunerButton.setBounds (818, 136, 92, 26);
+        tuner.setBounds (getLocalBounds());
         inKnob.setBounds (111, 34, 68, 68);   inMeter = { 207, 26, 12, 104 };
         outKnob.setBounds (1101, 34, 68, 68); outMeter = { 1061, 26, 12, 104 };
         ioText[0] = { 85, 132, 120, 16 }; ioText[1] = { 1075, 132, 120, 16 };
@@ -2071,6 +2268,14 @@ private:
         if (installing) g.drawText ("Downloading... " + juce::String (juce::roundToInt (progress * 100.0f)) + "%", r, juce::Justification::centred);
         else if (status.isNotEmpty()) g.drawText (status, r, juce::Justification::centred);
     }
+public:
+    void setTuner (bool on)
+    {
+        proc.tunerActive.store (on);
+        tuner.setVisible (on);
+        if (on) tuner.toFront (false);
+    }
+private:
     void startInstall()
     {
         installing = true; progress = 0.0f; status = {};
@@ -2218,6 +2423,7 @@ private:
     IconButton prev, next, more;
     juce::TextButton installButton, dismissButton;
     apollo::Updater updater; apollo::Updater::Info update;
+    TransposeControl transpose; TunerButton tunerButton; TunerPanel tuner;
     bool bannerVisible = false, installing = false; float progress = 0.0f; juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     Rectangle<int> presetArea, inMeter, outMeter, ioText[2];
@@ -2255,4 +2461,5 @@ void ApolloAudioProcessorEditor::resized()
 }
 
 void ApolloAudioProcessorEditor::timerCallback() { if (content != nullptr) content->tick(); }
+void ApolloAudioProcessorEditor::showTuner (bool on) { if (content != nullptr) content->setTuner (on); }
 void ApolloAudioProcessorEditor::showPage (int index) { if (content != nullptr) content->showPage (juce::jlimit (0, 4, index), false); }

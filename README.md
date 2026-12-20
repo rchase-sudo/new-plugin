@@ -16,6 +16,9 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 
 ## Using it
 
+- **Transpose** (header, left of the preset): drop or raise your tuning up to 12 semitones; click the number to reset. About 20 ms of delay when dropping, 7 ms when raising. Settings > Smooth transpose trades a little tightness for smoother held chords.
+- **Tuner** (header, right of the preset): mutes the output while open (optional); A4 reference 420 to 460 Hz.
+
 - **RIG** (home screen): all three heads, the cabinet and every pedal at once. Click a head to make it the active amp. Click a pedal's plate to stomp it on or off.
 - **AMP / PEDALS / CAB / EQ / FX** tabs: detail pages with every control.
 - **Knobs**: drag up/down, double-click to reset, hover to see the value.

@@ -3,6 +3,7 @@
 //   ApolloRender shots <dir>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/dsp/PitchDetector.h"
 
 static void settle (ApolloAudioProcessor& p, int block)
 {
@@ -31,6 +32,7 @@ int main (int argc, char** argv)
             juce::PNGImageFormat().writeImageToStream (img, os);
         };
         for (int page = 0; page < 5; ++page) { e->showPage (page); shot ("page" + juce::String (page)); }
+        e->showPage (0); e->showTuner (true); proc.tunerActive.store (true); shot ("tuner"); e->showTuner (false);
         for (int a = 1; a < 3; ++a)
         {
             auto* prm = proc.apvts.getParameter ("amp_type"); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a));
@@ -39,6 +41,26 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (mode == "tuner")       // tuner <in.f32> <sampleRate>: feeds the processor with the tuner on, prints detections
+    {
+        juce::MemoryBlock in; juce::File (argv[2]).loadFileAsData (in);
+        const int n = (int) (in.getSize() / sizeof (float)); const double fs = juce::String (argv[3]).getDoubleValue();
+        proc.setPlayConfigDetails (2, 2, fs, 256); proc.prepareToPlay (fs, 256); proc.tunerActive.store (true);
+        apollo::PitchDetector det; const float* src = static_cast<const float*> (in.getData());
+        juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer m; int blocks = 0;
+        for (int pos = 0; pos + 256 <= n; pos += 256)
+        {
+            b.copyFrom (0, 0, src + pos, 256); b.clear (1, 0, 256); proc.processBlock (b, m);
+            int s1, n1, s2, n2; const int ready = proc.tunerFifo.getNumReady();
+            proc.tunerFifo.prepareToRead (ready, s1, n1, s2, n2);
+            if (n1 > 0) det.push (proc.tunerData.data() + s1, n1, proc.getTunerRate());
+            if (n2 > 0) det.push (proc.tunerData.data() + s2, n2, proc.getTunerRate());
+            proc.tunerFifo.finishedRead (n1 + n2);
+            if (++blocks % 12 == 0) std::printf ("%.2f ", det.detect());
+            if (blocks == 12 * 6) { float peak = b.getMagnitude (0, 0, 256); std::printf (" [out peak while tuning %.5f] ", peak); }
+        }
+        std::printf ("\n"); return 0;
+    }
     if (argc < 7) return 1;
     juce::MemoryBlock in; juce::File (argv[2]).loadFileAsData (in);
     const int n = (int) (in.getSize() / sizeof (float));

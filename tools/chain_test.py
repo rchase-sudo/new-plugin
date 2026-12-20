@@ -1,5 +1,5 @@
 import numpy as np, subprocess, sys
-FS=48000; R='/home/claude/build/ApolloRender_artefacts/Release/ApolloRender'
+FS=48000; R='/home/claude/build2/ApolloRender_artefacts/Release/ApolloRender'
 def pluck(freqs,dur=2.5,amp=0.3,seed=0):
     r=np.random.default_rng(seed); n=int(dur*FS); out=np.zeros(n)
     for f0 in freqs:
