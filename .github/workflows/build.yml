@@ -1,0 +1,41 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "build/ApolloTrinity_artefacts/Release/Standalone/Apollo Trinity.exe" dist/
+          Copy-Item -Recurse "build/ApolloTrinity_artefacts/Release/VST3/Apollo Trinity.vst3" dist/
+          Copy-Item README.md dist/
+          Compress-Archive -Path dist/* -DestinationPath ApolloTrinity-Windows.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ApolloTrinity-Windows
+          path: dist
+
+      - name: Publish download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" ApolloTrinity-Windows.zip --title "Apollo Trinity build ${{ github.run_number }}" --notes "Automated Windows build (standalone + VST3)." --prerelease
