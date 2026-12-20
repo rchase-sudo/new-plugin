@@ -29,7 +29,7 @@ Run `ApolloTrinity-Setup-x.y.z.exe` (from the repo's Releases). It installs the 
 
 The app checks for a new version each time it opens. When one is out, a bar appears at the top: **Install update** downloads the installer, checks it, and runs it. If a release is marked as required, the app stays locked until it's updated.
 
-Releases are published by tagging `vX.Y.Z` (must match the version in `CMakeLists.txt`). CI builds the installer and force-pushes it with `latest.json` to the `trinity-updates` branch. Set `minimum` in `release.json` to force everyone below that version to update.
+Releases are published by pushing to the `release` branch (`git push origin main:release`) after bumping the version in `CMakeLists.txt`. CI builds the installer and force-pushes it with `latest.json` to the `trinity-updates` branch. Set `minimum` in `release.json` to force everyone below that version to update.
 
 ## Audio setup (standalone)
 
