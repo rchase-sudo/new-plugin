@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <juce_cryptography/juce_cryptography.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 
 namespace apollo
 {
@@ -67,8 +68,14 @@ private:
         const auto json = juce::JSON::parse (stream->readEntireStreamAsString());
         Info info;
         info.version = json.getProperty ("version", {}).toString();
+       #if JUCE_MAC
+        const auto mac = json.getProperty ("mac", {});          // { url, sha256 } of the macOS installer (.pkg)
+        info.url     = mac.getProperty ("url", {}).toString();
+        info.sha256  = mac.getProperty ("sha256", {}).toString().toLowerCase();
+       #else
         info.url     = json.getProperty ("url", {}).toString();
         info.sha256  = json.getProperty ("sha256", {}).toString().toLowerCase();
+       #endif
         info.notes   = json.getProperty ("notes", {}).toString();
         const auto minimum = json.getProperty ("minimum", {}).toString();
         if (! info.valid() || compare (current, info.version) >= 0) return;
@@ -79,7 +86,12 @@ private:
     void runDownload()
     {
         auto fail = [this] (const juce::String& msg) { juce::MessageManager::callAsync ([this, msg, a = alive] { if (! *a) return; if (onInstallStarted) onInstallStarted (false, msg); }); };
-        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ApolloTrinity-Setup-" + target.version + ".exe");
+       #if JUCE_MAC
+        const juce::String ext = ".pkg";
+       #else
+        const juce::String ext = ".exe";
+       #endif
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ApolloTrinity-Setup-" + target.version + ext);
         file.deleteFile();
         int status = 0;
         auto stream = juce::URL (target.url).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
@@ -109,7 +121,22 @@ private:
         {
             file.deleteFile(); fail ("The download was corrupted. Try again."); return;
         }
+       #if JUCE_MAC
+        // macOS asks for the admin password once, installs the app + AU + VST3, then the app reopens itself
+        juce::ChildProcess installer;
+        const auto script = "do shell script \"/usr/sbin/installer -pkg " + file.getFullPathName().quoted ('\'') + " -target /\" with administrator privileges";
+        bool launched = installer.start (juce::StringArray { "/usr/bin/osascript", "-e", script }, 0) && installer.waitForProcessToFinish (600000)
+                        && installer.getExitCode() == 0;
+        if (launched && juce::JUCEApplicationBase::isStandaloneApp())
+        {
+            juce::ChildProcess relaunch;
+            relaunch.start (juce::StringArray { "/bin/sh", "-c", "sleep 2; open -n '/Applications/Apollo Trinity.app' >/dev/null 2>&1 &" }, 0);
+            juce::MessageManager::callAsync ([] { if (auto* app = juce::JUCEApplicationBase::getInstance()) app->systemRequestedQuit(); });
+        }
+        if (! launched) { fail ("The update wasn't installed (password cancelled?)."); return; }
+       #else
         const bool launched = file.startAsProcess ("/SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /NORESTART");
+       #endif
         juce::MessageManager::callAsync ([this, launched, a = alive] { if (! *a) return; if (onInstallStarted) onInstallStarted (launched, launched ? juce::String() : juce::String ("Couldn't start the installer.")); });
     }
 

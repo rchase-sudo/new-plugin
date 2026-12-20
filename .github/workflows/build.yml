@@ -1,8 +1,8 @@
-name: Build Windows
+name: Build
 
-# Every push to main: test build (zip under Releases as build-N).
-# A push to the "release" branch: also builds the installer for the version in CMakeLists.txt and publishes it
-# to the over-the-air update channel (branch "trinity-updates": latest.json + installer, force-pushed so the repo stays small).
+# Every push to main: Windows + macOS test builds (zips under Releases as build-N).
+# A push to the "release" branch: also builds both installers for the version in CMakeLists.txt and publishes them
+# to the over-the-air update channel (branch "trinity-updates": latest.json + installers, force-pushed so the repo stays small).
 
 on:
   push:
@@ -31,19 +31,8 @@ jobs:
           Copy-Item "build/ApolloTrinity_artefacts/Release/Standalone/Apollo Trinity.exe" dist/
           Copy-Item -Recurse "build/ApolloTrinity_artefacts/Release/VST3/Apollo Trinity.vst3" dist/
           Copy-Item README.md dist/
-          Compress-Archive -Path dist/* -DestinationPath ApolloTrinity-Windows.zip
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ApolloTrinity-Windows
-          path: dist
-
-      - name: Publish test build
-        if: ${{ github.ref != 'refs/heads/release' }}
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" ApolloTrinity-Windows.zip --title "Apollo Trinity build ${{ github.run_number }}" --notes "Automated Windows build (standalone + VST3)." --prerelease
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path dist/* -DestinationPath out/ApolloTrinity-Windows.zip
 
       - name: Build installer
         if: ${{ github.ref == 'refs/heads/release' }}
@@ -54,34 +43,103 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DAppVersion=$v" installer\ApolloTrinity.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Copy-Item "dist-installer\ApolloTrinity-Setup-$v.exe" out/
 
-      - name: Publish update
-        if: ${{ github.ref == 'refs/heads/release' }}
-        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: out
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Package
+        run: |
+          set -e
+          v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          A=build/ApolloTrinity_artefacts/Release
+          root=pkgroot
+          mkdir -p "$root/Applications" "$root/Library/Audio/Plug-Ins/VST3" "$root/Library/Audio/Plug-Ins/Components" out
+          cp -R "$A/Standalone/Apollo Trinity.app" "$root/Applications/"
+          cp -R "$A/VST3/Apollo Trinity.vst3" "$root/Library/Audio/Plug-Ins/VST3/"
+          cp -R "$A/AU/Apollo Trinity.component" "$root/Library/Audio/Plug-Ins/Components/"
+          # ad-hoc signature (no Apple Developer ID yet); required for Apple Silicon
+          for b in "$root/Applications/Apollo Trinity.app" "$root/Library/Audio/Plug-Ins/VST3/Apollo Trinity.vst3" "$root/Library/Audio/Plug-Ins/Components/Apollo Trinity.component"; do
+            codesign --force --deep --sign - "$b"
+          done
+          lipo -info "$root/Applications/Apollo Trinity.app/Contents/MacOS/Apollo Trinity"
+          # zip for quick testing
+          (cd "$root" && ditto -c -k --sequesterRsrc . "../out/ApolloTrinity-macOS.zip")
+          # installer package: always installs to the fixed locations (not relocatable)
+          pkgbuild --analyze --root "$root" comp.plist
+          i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" comp.plist; i=$((i+1)); done
+          mkdir -p scripts
+          printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar >/dev/null 2>&1 || true\nexit 0\n' > scripts/postinstall
+          chmod +x scripts/postinstall
+          pkgbuild --root "$root" --component-plist comp.plist --scripts scripts --identifier io.apollodevelopment.trinity --version "$v" --install-location / "out/ApolloTrinity-$v.pkg"
+          ls -la out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: out
+
+  publish:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: art
+
+      - name: Publish test build
+        if: ${{ github.ref != 'refs/heads/release' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(ApolloTrinity VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
-          $exe = "dist-installer\ApolloTrinity-Setup-$v.exe"
-          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          $meta = Get-Content release.json -Raw | ConvertFrom-Json
-          $manifest = [ordered]@{
-            version = $v
-            url     = "https://raw.githubusercontent.com/${{ github.repository }}/trinity-updates/ApolloTrinity-Setup-$v.exe"
-            sha256  = $sha
-            notes   = $meta.notes
-            minimum = $meta.minimum
-          }
-          New-Item -ItemType Directory upd | Out-Null
-          Copy-Item $exe upd\
-          $manifest | ConvertTo-Json | Set-Content upd\latest.json -Encoding utf8
-          Push-Location upd
+          gh release create "build-${{ github.run_number }}" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip \
+            --title "Apollo Trinity build ${{ github.run_number }}" --notes "Automated test build: Windows (standalone + VST3) and macOS (app + AU + VST3, universal)." --prerelease --target "${{ github.sha }}"
+
+      - name: Publish update
+        if: ${{ github.ref == 'refs/heads/release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          exe="art/windows/ApolloTrinity-Setup-$v.exe"; pkg="art/mac/ApolloTrinity-$v.pkg"
+          base="https://raw.githubusercontent.com/${{ github.repository }}/trinity-updates"
+          mkdir upd && cp "$exe" "$pkg" upd/
+          python3 - "$v" "$exe" "$pkg" "$base" > upd/latest.json <<'EOF'
+          import hashlib, json, sys
+          v, exe, pkg, base = sys.argv[1:5]
+          sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+          meta = json.load(open("release.json"))
+          print(json.dumps({
+              "version": v,
+              "url": f"{base}/ApolloTrinity-Setup-{v}.exe", "sha256": sha(exe),
+              "mac": {"url": f"{base}/ApolloTrinity-{v}.pkg", "sha256": sha(pkg)},
+              "notes": meta.get("notes", ""), "minimum": meta.get("minimum", "")}, indent=2))
+          EOF
+          cat upd/latest.json
+          cd upd
           git init -q -b trinity-updates
           git config user.name "Apollo Release"
           git config user.email "rchase@apollodevelopment.io"
           git add -A
           git commit -q -m "Apollo Trinity $v"
-          git push -f "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git" trinity-updates
-          Pop-Location
-          gh release create "v$v" $exe ApolloTrinity-Windows.zip --title "Apollo Trinity $v" --notes "$($meta.notes)" --target "${{ github.sha }}"
-          if ($LASTEXITCODE -ne 0) { gh release upload "v$v" $exe ApolloTrinity-Windows.zip --clobber }
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" trinity-updates
+          cd ..
+          notes=$(python3 -c "import json; print(json.load(open('release.json'))['notes'])")
+          gh release create "v$v" "$exe" "$pkg" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip --title "Apollo Trinity $v" --notes "$notes" --target "${{ github.sha }}" \
+            || gh release upload "v$v" "$exe" "$pkg" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip --clobber

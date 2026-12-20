@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
-project(ApolloTrinity VERSION 0.6.0 LANGUAGES C CXX)
+project(ApolloTrinity VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS")
+    if(NOT CMAKE_OSX_ARCHITECTURES)
+        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary" FORCE)
+    endif()
+endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # static runtime: no VC++ redistributable needed
 
 if(DEFINED ENV{JUCE_DIR})
@@ -14,6 +20,9 @@ else()
 endif()
 
 set(APOLLO_FORMATS Standalone VST3)
+if(APPLE)
+    list(APPEND APOLLO_FORMATS AU)
+endif()
 
 juce_add_plugin(ApolloTrinity
     COMPANY_NAME "Apollo Development LLC"
@@ -23,7 +32,10 @@ juce_add_plugin(ApolloTrinity
     FORMATS ${APOLLO_FORMATS}
     PRODUCT_NAME "Apollo Trinity"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Apollo Trinity needs your audio interface input to process your guitar."
+    AU_MAIN_TYPE kAudioUnitType_MusicEffect
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx Distortion
     COPY_PLUGIN_AFTER_BUILD FALSE)
@@ -65,7 +77,8 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/ui/pedal_gold.png
     Resources/ui/pedal_blue2.png
     Resources/ui/pedal_orange.png
-    Resources/ui/pedal_purple.png)
+    Resources/ui/pedal_purple.png
+    Resources/web/remote.html)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 
@@ -86,7 +99,7 @@ if(APOLLO_BUILD_TESTS)
     juce_add_console_app(ApolloRender PRODUCT_NAME "ApolloRender")
     target_sources(ApolloRender PRIVATE tests/render.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
     target_compile_definitions(ApolloRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
-        JucePlugin_Name="Apollo Trinity" JucePlugin_VersionString="${PROJECT_VERSION}" JucePlugin_Build_Standalone=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+        JucePlugin_Name="Apollo Trinity" JucePlugin_VersionString="${PROJECT_VERSION}" JucePlugin_Build_Standalone=1 JucePlugin_WantsMidiInput=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(ApolloRender PRIVATE ApolloData juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
         juce::juce_recommended_config_flags)
 endif()

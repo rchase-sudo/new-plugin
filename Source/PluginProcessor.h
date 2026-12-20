@@ -6,6 +6,10 @@
 #include "dsp/Effects.h"
 #include "dsp/MultiVoicer.h"
 #include "dsp/Transposer.h"
+#include "Presets.h"
+#include "Songs.h"
+
+class RemoteServer;
 
 struct FactoryPreset
 {
@@ -29,7 +33,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Apollo Trinity"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 6.0; }
 
@@ -44,6 +48,39 @@ public:
 
     // ---- used by the editor ----
     juce::AudioProcessorValueTreeState apvts;
+    PresetManager presets { *this };
+    apollo::SongLibrary songs;
+
+    // ---- sounds (message thread) ----
+    /** Every sound parameter (not input/output level, input channel or quality) as { id: value }. */
+    juce::var captureSound() const;
+    /** Applies a captured sound with spillover: delay and reverb tails of the old sound keep ringing. */
+    void applySound (const juce::var& sound);
+    /** Called before any patch change so the audio thread hands the old effects over to the trails. */
+    void beginPatchChange() noexcept { patchGen.fetch_add (1); }
+    std::atomic<int> changeCount { 0 };         // bumped when the preset / song / section changes (editor + remote refresh)
+
+    // ---- songs and transport (message thread unless noted) ----
+    void loadSong (int index);
+    void play(); void stop();
+    void setLoop (bool on) { loopOn.store (on); changeCount++; }
+    /** Jumps to a section now, or (queued) when the current section ends. */
+    void jumpToSection (int index, bool queued);
+    void captureSection (int index);
+    int getSongIndex() const noexcept { return songIndex; }
+    int getSection() const noexcept { return appliedSection; }
+    const apollo::Song* currentSong() const { return juce::isPositiveAndBelow (songIndex, (int) songs.songs.size()) ? &songs.songs[(size_t) songIndex] : nullptr; }
+    /** Re-reads the current song (after an edit) without moving the transport. */
+    void songEdited();
+    std::atomic<bool> playing { false }, loopOn { false }, followMidi { true }, extClockActive { false };
+    std::atomic<double> posBeats { 0.0 };
+    std::atomic<int> queuedSection { -1 };
+    juce::String presetDisplayName() const;
+    juce::String soundLabel;     // section name when the sound came from a song section (message thread)
+
+    /** Remote control API (iPad). Runs on the message thread. */
+    juce::var remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status);
+    int getRemotePort() const;
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, gateGainMeter { 1.0f }, compGrMeter { 0.0f };
 
     // tuner: decimated raw input (before transpose) for the editor's pitch detector
@@ -74,17 +111,34 @@ private:
     double fs = 48000.0;
     int maxBlock = 512, currentProgram = 0;
 
+    // patch spillover: two effect slots, the old one rings out with its input faded to silence
+    struct FxSlot
+    {
+        apollo::Delay delay; apollo::Reverb reverb; apollo::Smooth input, dlyIn, revIn;
+        bool dlyRun = false, revRun = false; int dlyQuiet = 0, revQuiet = 0;
+    };
+    std::array<FxSlot, 2> fx; int fxCur = 0;
+    std::atomic<int> patchGen { 0 }; int seenPatchGen = 0;
+    std::array<apollo::Amp, 2> amps; int ampCur = 0, ampXfade = 0, ampXfadeLen = 1;
+
+    // transport
+    void runTransport (juce::MidiBuffer&, int numSamples);
+    void applySection (int index);
+    juce::SpinLock timelineLock; apollo::SongTimeline timeline, pendingTimeline; std::atomic<bool> timelineDirty { false };
+    int songIndex = -1, appliedSection = -1;
+    std::atomic<int> sectionRequest { -1 }, midiProgram { -1 }, midiSong { -1 };
+    std::atomic<double> seekTo { -1.0 };
+    juce::int64 sampleCounter = 0, lastClockSample = -1000000000; bool extRunning = false; int audioSection = -1;
+    std::unique_ptr<RemoteServer> remote;
+
     // DSP
     apollo::NoiseGate gate;
     apollo::MultiVoicer voicer;
     apollo::Compressor comp;
     apollo::GreenDrive od1;
     apollo::GoldDrive od2;
-    apollo::Amp amp;
     apollo::GraphicEQ eq;
     apollo::Chorus chorus;
-    apollo::Delay delay;
-    apollo::Reverb reverb;
     apollo::Biquad cabLoCut, cabHiCut;
     std::array<std::array<apollo::Biquad, 4>, 2> micEq;     // mic A / mic B voicing
     std::array<int, 2> micType { -1, -1 };

@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include "Updater.h"
+#include "Remote.h"
 #include "dsp/PitchDetector.h"
 using apollo::PitchDetector;
 #include <complex>
@@ -1920,91 +1921,6 @@ public:
 //==============================================================================
 // Presets: in-app browser (no file dialogs)
 //==============================================================================
-class PresetManager
-{
-public:
-    struct Entry { juce::String name; bool factory = false; int index = -1; juce::File file; juce::String key() const { return (factory ? "F:" : "U:") + name; } };
-
-    explicit PresetManager (ApolloAudioProcessor& p) : proc (p) { loadFavourites(); refresh(); }
-
-    static juce::File dir()
-    {
-        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Apollo Trinity Presets");
-        d.createDirectory(); return d;
-    }
-    void refresh()
-    {
-        entries.clear();
-        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
-        for (int i = 0; i < (int) fp.size(); ++i) entries.push_back ({ fp[(size_t) i].name, true, i, {} });
-        auto files = dir().findChildFiles (juce::File::findFiles, false, "*.apollo");
-        files.sort();
-        for (auto& f : files) entries.push_back ({ f.getFileNameWithoutExtension(), false, -1, f });
-        if (current >= (int) entries.size()) current = -1;
-    }
-    bool load (int i)
-    {
-        if (! juce::isPositiveAndBelow (i, (int) entries.size())) return false;
-        const auto& e = entries[(size_t) i];
-        bool ok = true;
-        if (e.factory) proc.setCurrentProgram (e.index); else ok = proc.loadPresetFromFile (e.file);
-        if (ok) current = i;
-        return ok;
-    }
-    int save (const juce::String& rawName)
-    {
-        const auto name = juce::File::createLegalFileName (rawName.trim());
-        if (name.isEmpty()) return -1;
-        const auto f = dir().getChildFile (name + ".apollo");
-        if (! proc.savePresetToFile (f)) return -1;
-        refresh();
-        for (int i = 0; i < (int) entries.size(); ++i) if (! entries[(size_t) i].factory && entries[(size_t) i].name == name) { current = i; return i; }
-        return -1;
-    }
-    bool remove (int i)
-    {
-        if (! juce::isPositiveAndBelow (i, (int) entries.size()) || entries[(size_t) i].factory) return false;
-        favourites.removeString (entries[(size_t) i].key()); saveFavourites();
-        const bool ok = entries[(size_t) i].file.moveToTrash() || entries[(size_t) i].file.deleteFile();
-        if (current == i) current = -1;
-        refresh(); return ok;
-    }
-    bool rename (int i, const juce::String& rawName)
-    {
-        const auto name = juce::File::createLegalFileName (rawName.trim());
-        if (name.isEmpty() || ! juce::isPositiveAndBelow (i, (int) entries.size()) || entries[(size_t) i].factory) return false;
-        const auto target = dir().getChildFile (name + ".apollo");
-        if (target.exists()) return false;
-        const bool wasFav = isFavourite (i);
-        if (! entries[(size_t) i].file.moveFileTo (target)) return false;
-        if (wasFav) { favourites.removeString (entries[(size_t) i].key()); favourites.add ("U:" + name); saveFavourites(); }
-        const bool wasCurrent = current == i;
-        refresh();
-        if (wasCurrent) for (int k = 0; k < (int) entries.size(); ++k) if (! entries[(size_t) k].factory && entries[(size_t) k].name == name) current = k;
-        return true;
-    }
-    bool isFavourite (int i) const { return juce::isPositiveAndBelow (i, (int) entries.size()) && favourites.contains (entries[(size_t) i].key()); }
-    void toggleFavourite (int i)
-    {
-        if (! juce::isPositiveAndBelow (i, (int) entries.size())) return;
-        const auto k = entries[(size_t) i].key();
-        if (favourites.contains (k)) favourites.removeString (k); else favourites.add (k);
-        saveFavourites();
-    }
-    juce::String displayName() const
-    {
-        if (! juce::isPositiveAndBelow (current, (int) entries.size())) return "Untitled";
-        const auto& e = entries[(size_t) current];
-        return e.factory ? juce::String (e.index + 1).paddedLeft ('0', 2) + " - " + e.name : e.name;
-    }
-    std::vector<Entry> entries; int current = -1;
-private:
-    juce::File favFile() const { return dir().getChildFile ("favourites.txt"); }
-    void loadFavourites() { favourites.clear(); favourites.addLines (favFile().loadFileAsString()); favourites.removeEmptyStrings(); }
-    void saveFavourites() { favFile().replaceWithText (favourites.joinIntoString ("\n")); }
-    ApolloAudioProcessor& proc; juce::StringArray favourites;
-};
-
 class PresetBrowser final : public juce::Component, private juce::ListBoxModel
 {
 public:
@@ -2258,7 +2174,7 @@ public:
           fx ("Post", "Effects", "", Colour (0xff3fa8ff)),
           inKnob (pr.apvts, "in_gain", "", "ampk"), outKnob (pr.apvts, "out_gain", "", "ampk"),
           prev (IconButton::prev), next (IconButton::next), more (IconButton::dots),
-          updater (JucePlugin_VersionString), transpose (pr.apvts), tuner (pr), presetMgr (pr), browser (presetMgr)
+          updater (JucePlugin_VersionString), transpose (pr.apvts), tuner (pr), presetMgr (pr.presets), browser (presetMgr)
     {
         auto& s = pr.apvts;
         pedals.board.add (new Pedal (s, "Harmony", "Multi Voicer", "AP-01", "mv_on", Colour (0xff3fcf8a),
@@ -2280,7 +2196,7 @@ public:
         addAndMakeVisible (tabs);
 
         if (presetMgr.current < 0) presetMgr.current = juce::jlimit (0, (int) presetMgr.entries.size() - 1, proc.getCurrentProgram());
-        presetName = presetMgr.displayName();
+        presetName = proc.presetDisplayName();
         browser.onClose = [this] { browser.setVisible (false); };
         browser.onChanged = [this] { presetLoaded(); };
         addChildComponent (browser);
@@ -2305,7 +2221,11 @@ public:
         updater.onInstallStarted = [this] (bool ok, const juce::String& msg)
         {
             installing = false;
+           #if JUCE_MAC
+            status = ok ? juce::String ("Updated. Restart your DAW to load the new version.") : msg;
+           #else
             status = ok ? juce::String ("Installer started. Close your DAW if it asks, then reopen.") : msg;
+           #endif
             if (ok && proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
                 if (auto* app = juce::JUCEApplicationBase::getInstance()) app->systemRequestedQuit();
             layoutUpdate(); repaint();
@@ -2355,6 +2275,14 @@ public:
         decay (mIn, proc.meterIn.load()); decay (mOut, proc.meterOut.load());
         if (tuner.isVisible()) tuner.tick();
         transpose.repaint();
+        if (const int c = proc.changeCount.load(); c != seenChange)
+        {
+            seenChange = c;
+            presetName = proc.presetDisplayName();
+            repaint (presetArea);
+            juce::Timer::callAfterDelay (80, [safe = juce::Component::SafePointer<Content> (this)] { if (safe != nullptr) { safe->presetHash = safe->paramHash(); safe->repaint (safe->presetArea); } });
+        }
+        if (++songTick % 3 == 0) repaint (songArea);
         repaint (inMeter.expanded (3)); repaint (outMeter.expanded (3));
     }
 
@@ -2368,6 +2296,7 @@ public:
         Path ar; const float ax = (float) presetArea.getRight() - 16.0f, ay = (float) presetArea.getCentreY();
         ar.startNewSubPath (ax - 4.0f, ay - 2.0f); ar.lineTo (ax, ay + 2.0f); ar.lineTo (ax + 4.0f, ay - 2.0f);
         g.setColour (text.withAlpha (0.8f)); g.strokePath (ar, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        drawSongStatus (g);
         auto value = [&] (const char* id) { return juce::String (proc.apvts.getRawParameterValue (id)->load(), 1) + " dB"; };
         g.setColour (text.withAlpha (0.8f)); g.setFont (font (12.0f, W::Medium));
         g.drawText (value ("in_gain"), ioText[0], juce::Justification::centred);
@@ -2514,7 +2443,7 @@ private:
     }
     void presetLoaded()
     {
-        presetName = presetMgr.displayName();
+        presetName = proc.presetDisplayName();
         cab.refresh();
         juce::Timer::callAfterDelay (60, [safe = juce::Component::SafePointer<Content> (this)] { if (safe != nullptr) { safe->presetHash = safe->paramHash(); safe->repaint (safe->presetArea); } });
         repaint (presetArea);
@@ -2524,6 +2453,46 @@ private:
         double h = 0.0; int n = 0;
         for (auto* prm : proc.getParameters()) h += (double) prm->getValue() * (double) (++n * 7919 % 1009);
         return h;
+    }
+    void drawSongStatus (Graphics& g)
+    {
+        const auto* song = proc.currentSong();
+        const auto r = songArea.toFloat();
+        if (song == nullptr)
+        {
+            if (const int prt = proc.getRemotePort(); prt > 0)
+            {
+                g.setColour (textDim.withAlpha (0.7f)); g.setFont (font (9.0f, W::SemiBold, 0.2f));
+                g.drawText ("IPAD REMOTE", r.withHeight (14.0f), juce::Justification::centredLeft);
+                g.setColour (text.withAlpha (0.75f)); g.setFont (font (11.0f, W::Medium));
+                auto addr = RemoteServer::addresses (prt);
+                for (int i = 0; i < juce::jmin (2, addr.size()); ++i)
+                    g.drawText (addr[i].fromFirstOccurrenceOf ("//", false, false), r.withTrimmedTop (16.0f + 15.0f * (float) i).withHeight (14.0f), juce::Justification::centredLeft);
+            }
+            return;
+        }
+        const int sec = proc.getSection();
+        const bool playing = proc.playing.load(), loop = proc.loopOn.load();
+        g.setColour (goldMid); g.setFont (font (9.0f, W::SemiBold, 0.24f));
+        g.drawText (juce::String (playing ? (loop ? "LOOPING" : "PLAYING") : "SONG") + (proc.extClockActive.load() ? "  -  PLAYBACK SYNC" : ""), r.withHeight (14.0f), juce::Justification::centredLeft);
+        g.setColour (Colours::white); g.setFont (display (17.0f, true, 0.04f));
+        g.drawText (song->name, r.withTrimmedTop (14.0f).withHeight (24.0f), juce::Justification::centredLeft, true);
+        if (juce::isPositiveAndBelow (sec, (int) song->sections.size()))
+        {
+            const auto& s = song->sections[(size_t) sec];
+            apollo::SongTimeline t; t.build (*song);
+            const double pos = proc.posBeats.load();
+            const int meter = song->sectionMeter (sec);
+            const int bar = juce::jlimit (1, s.bars, (int) ((pos - t.start[sec]) / meter) + 1);
+            g.setColour (Colour::fromString ("ff" + s.colour.trimCharactersAtStart ("#")));
+            g.fillEllipse (r.getX(), r.getY() + 44.0f, 8.0f, 8.0f);
+            g.setColour (text); g.setFont (font (12.0f, W::SemiBold));
+            g.drawText (s.name + "   bar " + juce::String (bar) + "/" + juce::String (s.bars), r.withTrimmedTop (38.0f).withTrimmedLeft (14.0f).withHeight (20.0f), juce::Justification::centredLeft, true);
+            const float prog = (float) juce::jlimit (0.0, 1.0, (pos - t.start[sec]) / juce::jmax (1.0e-6, t.start[sec + 1] - t.start[sec]));
+            const auto bar0 = Rectangle<float> (r.getX(), r.getY() + 62.0f, r.getWidth(), 3.0f);
+            g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (bar0, 1.5f);
+            g.setColour (goldMid); g.fillRoundedRectangle (bar0.withWidth (bar0.getWidth() * prog), 1.5f);
+        }
     }
 public:
     void openBrowser() { browser.open(); browser.setVisible (true); browser.toFront (true); }
@@ -2535,6 +2504,8 @@ private:
         m.addItem (1, "Presets...");
         m.addSeparator();
         m.addItem (3, "Settings...");
+        m.addItem (6, "iPad remote...");
+        m.addItem (7, "Open song editor in browser");
         m.addItem (4, "Check for updates");
         m.addSeparator();
         m.addItem (5, juce::String ("Version ") + JucePlugin_VersionString, false, false);
@@ -2542,6 +2513,15 @@ private:
         {
             if (r == 1) openBrowser();
             else if (r == 3) openSettings();
+            else if (r == 6)
+            {
+                const int prt = proc.getRemotePort();
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "iPad remote",
+                    prt > 0 ? "On the iPad (same Wi-Fi), open Safari and go to:\n\n" + RemoteServer::addresses (prt).joinIntoString ("\n")
+                              + "\n\nThen Share > Add to Home Screen for a full-screen controller."
+                            : juce::String ("The remote couldn't start: ports 8320-8329 are all in use."));
+            }
+            else if (r == 7) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
             else if (r == 4)
             {
                 if (update.valid()) { bannerVisible = true; layoutUpdate(); repaint(); }
@@ -2563,7 +2543,8 @@ private:
     juce::TextButton installButton, dismissButton;
     apollo::Updater updater; apollo::Updater::Info update;
     TransposeControl transpose; TunerButton tunerButton; TunerPanel tuner;
-    PresetManager presetMgr; PresetBrowser browser; double presetHash = 0.0;
+    PresetManager& presetMgr; PresetBrowser browser; int seenChange = -1, songTick = 0;
+    Rectangle<int> songArea { 846, 30, 196, 70 }; double presetHash = 0.0;
     bool bannerVisible = false, installing = false; float progress = 0.0f; juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     Rectangle<int> presetArea, inMeter, outMeter, ioText[2];

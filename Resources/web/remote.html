@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trinity">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>Apollo Trinity</title>
+<style>
+@font-face { font-family: "Display"; src: url(/font/display.ttf); }
+@font-face { font-family: "Text"; src: url(/font/text.ttf); font-weight: 400 500; }
+@font-face { font-family: "Text"; src: url(/font/text-bold.ttf); font-weight: 600 800; }
+:root {
+  --bg: #07080c; --panel: rgba(14,16,24,.82); --line: rgba(201,162,74,.28); --gold: #d8b45c; --gold2: #8a6a2a;
+  --text: #eee7d8; --dim: #9a9384; --faint: #5d584e; --live: #ff5a3a; --ok: #49d18c; --blue: #4ea3ff;
+  --r: 14px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html { background: var(--bg); }
+html, body { margin: 0; height: 100%; color: var(--text); font: 500 15px "Text", -apple-system, system-ui, sans-serif; overflow: hidden; }
+body::before { content: ""; position: fixed; inset: 0; background: url(/bg.jpg) center/cover; opacity: .28; filter: saturate(.9); z-index: -2; }
+body::after { content: ""; position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 30%, transparent 0, rgba(7,8,12,.6) 55%, rgba(7,8,12,.95) 100%); z-index: -1; }
+input, select, textarea, button { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: linear-gradient(#0b0c12ee, #07080ccc); }
+header img { height: 44px; }
+header .conn { margin-left: auto; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 2px #0006; }
+.dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.meter { width: 90px; height: 6px; border-radius: 3px; background: #ffffff12; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #4ea3ff, #ffb347 80%, #ff5a3a); transition: width .1s; }
+main { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 18px 28px; }
+nav { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); background: #08090ef2; padding-bottom: env(safe-area-inset-bottom); }
+nav button { background: none; border: 0; padding: 12px 0 10px; color: var(--dim); font: 600 11px "Text"; letter-spacing: .18em; }
+nav button b { display: block; font: 20px/1 "Display"; margin-bottom: 4px; color: var(--faint); }
+nav button.on { color: var(--gold); } nav button.on b { color: var(--gold); text-shadow: 0 0 12px #d8b45c88; }
+.view { display: none; } .view.on { display: block; }
+h2 { font: 700 13px "Text"; letter-spacing: .22em; color: var(--gold); text-transform: uppercase; margin: 22px 0 10px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 10px 30px #0008, inset 0 1px 0 #ffffff0d; }
+.btn { background: linear-gradient(#1b1d27, #12131a); border: 1px solid #ffffff1a; border-radius: 11px; padding: 11px 16px; font-weight: 600; letter-spacing: .06em; color: var(--text); box-shadow: inset 0 1px 0 #ffffff10; }
+.btn:active { transform: translateY(1px); filter: brightness(1.2); }
+.btn.gold { background: linear-gradient(#e7c873, #b48a35); color: #1a1408; border-color: #f3dc98; }
+.btn.danger { color: #ff8c7a; border-color: #ff5a3a55; }
+.btn.on { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset, 0 0 18px #d8b45c44; }
+.btn.sm { padding: 7px 11px; font-size: 13px; border-radius: 9px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
+.muted { color: var(--dim); font-size: 13px; }
+
+/* LIVE */
+.songbar { display: flex; align-items: center; gap: 14px; }
+.songname { font: 30px/1.1 "Display"; color: #fff; text-shadow: 0 0 24px #d8b45c55; }
+.songmeta { color: var(--dim); font-size: 13px; letter-spacing: .1em; margin-top: 4px; }
+.transport { display: flex; gap: 10px; margin-left: auto; }
+.tbtn { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; background: radial-gradient(circle at 50% 35%, #2a2c36, #101118); border: 1px solid #ffffff22; box-shadow: 0 6px 18px #000a, inset 0 1px 0 #ffffff18; }
+.tbtn.play.on { background: radial-gradient(circle at 50% 35%, #3fe39a, #138a52); color: #031; border-color: #6ff0b4; box-shadow: 0 0 26px #49d18c77; }
+.tbtn.loop.on { background: radial-gradient(circle at 50% 35%, #f3d27f, #a87b25); color: #221500; border-color: #ffe9a8; box-shadow: 0 0 26px #d8b45c77; }
+.progress { margin-top: 16px; height: 10px; border-radius: 6px; background: #ffffff10; overflow: hidden; position: relative; }
+.progress i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--gold2), var(--gold)); width: 0; }
+.beats { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+.beats span { width: 14px; height: 14px; border-radius: 50%; background: #ffffff14; }
+.beats span.on { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.beats span.one.on { background: #fff; box-shadow: 0 0 12px #fff; }
+.beats .pos { width: auto; height: auto; background: none; margin-left: auto; font: 600 14px "Text"; color: var(--dim); letter-spacing: .1em; }
+.sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+.sec { position: relative; min-height: 106px; border-radius: var(--r); padding: 14px 14px 12px; background: linear-gradient(160deg, #171922, #0d0e14); border: 1px solid #ffffff14; overflow: hidden; box-shadow: 0 8px 22px #0009; }
+.sec::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--c, var(--gold)); box-shadow: 0 0 16px var(--c, var(--gold)); }
+.sec .n { font: 21px/1.15 "Display"; color: #fff; }
+.sec .b { color: var(--dim); font-size: 12px; margin-top: 6px; letter-spacing: .1em; }
+.sec .tag { position: absolute; right: 10px; top: 10px; font: 700 10px "Text"; letter-spacing: .16em; padding: 4px 7px; border-radius: 6px; }
+.sec.cur { border-color: var(--c, var(--gold)); box-shadow: 0 0 0 1px var(--c, var(--gold)) inset, 0 0 32px color-mix(in srgb, var(--c, #d8b45c) 45%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--c, #d8b45c) 24%, #171922), #0d0e14); }
+.sec.cur .tag { background: var(--c, var(--gold)); color: #000; }
+.sec.q .tag { background: #fff; color: #000; animation: pulse 0.8s infinite alternate; }
+.sec .fill { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--c, var(--gold)); width: 0; }
+.sec .nosound { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: var(--faint); }
+@keyframes pulse { from { opacity: .4 } to { opacity: 1 } }
+.stomps { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.stomp { height: 92px; border-radius: 12px; border: 1px solid #ffffff1c; background-size: cover; background-position: center 38%; position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: 8px 10px; font: 700 12px "Text"; letter-spacing: .14em; text-shadow: 0 1px 4px #000; }
+.stomp::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, #000c); }
+.stomp span { position: relative; z-index: 1; }
+.stomp i { position: absolute; z-index: 1; top: 9px; right: 9px; width: 11px; height: 11px; border-radius: 50%; background: #2a1a12; border: 1px solid #0008; }
+.stomp.on i { background: var(--c, #ff5a3a); box-shadow: 0 0 12px var(--c, #ff5a3a); }
+.stomp:not(.on) { filter: brightness(.45) saturate(.6); }
+.livefoot { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
+.presetpill { font: 18px "Display"; color: var(--gold); }
+
+/* RIG */
+.blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.block h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 18px "Display"; color: #fff; }
+.block h3 .sw { margin-left: auto; }
+.ctl { display: grid; grid-template-columns: 112px 1fr 74px; gap: 10px; align-items: center; padding: 7px 0; }
+.ctl label { color: var(--dim); font-size: 13px; }
+.ctl output { text-align: right; font-size: 13px; color: var(--gold); font-variant-numeric: tabular-nums; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 34px; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--gold) var(--p, 0%), #ffffff18 var(--p, 0%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #555, #111); border: 2px solid var(--gold); box-shadow: 0 3px 10px #000; }
+select, input[type=text], input[type=number] { background: #0d0e14; border: 1px solid #ffffff22; border-radius: 9px; padding: 9px 10px; width: 100%; }
+.toggle { width: 54px; height: 30px; border-radius: 15px; background: #2a2b33; position: relative; border: 1px solid #ffffff1a; flex: none; }
+.toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #bbb; transition: left .15s; }
+.toggle.on { background: linear-gradient(#e7c873, #a98232); } .toggle.on::after { left: 27px; background: #fff; }
+.seg { display: flex; border: 1px solid #ffffff1f; border-radius: 10px; overflow: hidden; }
+.seg button { flex: 1; background: #101119; border: 0; padding: 10px 6px; color: var(--dim); font-weight: 600; font-size: 13px; }
+.seg button.on { background: linear-gradient(#e7c873, #b48a35); color: #1a1408; }
+
+/* PRESETS */
+.plist { display: grid; gap: 8px; }
+.pitem { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; background: #11121a; border: 1px solid #ffffff12; }
+.pitem.cur { border-color: var(--gold); background: linear-gradient(90deg, #2a2312, #11121a); }
+.pitem .name { flex: 1; font-size: 16px; }
+.pitem .kind { font: 700 10px "Text"; letter-spacing: .16em; color: var(--gold2); }
+.star { font-size: 22px; color: var(--faint); background: none; border: 0; padding: 0 4px; }
+.star.on { color: var(--gold); }
+
+/* SONGS */
+.slist .pitem .name small { display: block; color: var(--dim); font-size: 12px; margin-top: 3px; }
+.editor .secrow { display: grid; grid-template-columns: 34px 1.6fr 84px 84px 58px auto; gap: 8px; align-items: center; padding: 9px; border-radius: 11px; background: #0f1017; border: 1px solid #ffffff10; margin-bottom: 8px; }
+.editor .secrow input[type=color] { width: 34px; height: 34px; border: 0; background: none; padding: 0; }
+.editor .secrow .acts { display: flex; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 8px 12px; border-radius: 20px; background: #15161f; border: 1px solid #ffffff1c; font-size: 13px; }
+.has { color: var(--ok); font-size: 12px; } .hasnt { color: var(--faint); font-size: 12px; }
+.toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: #1d1a10; border: 1px solid var(--gold); color: var(--gold); padding: 10px 18px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
+.toast.on { opacity: 1; }
+.empty { text-align: center; color: var(--dim); padding: 40px 10px; }
+.big { font: 26px "Display"; color: #fff; }
+@media (max-width: 700px) { .songname { font-size: 22px; } .tbtn { width: 52px; height: 52px; } .editor .secrow { grid-template-columns: 30px 1fr 64px 64px; } .editor .secrow .acts { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <img src="/title.png" alt="Trinity">
+    <div class="conn"><div class="meter"><i id="mIn"></i></div><div class="meter"><i id="mOut"></i></div><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
+  </header>
+  <main>
+    <section class="view on" id="v-live"></section>
+    <section class="view" id="v-songs"></section>
+    <section class="view" id="v-rig"></section>
+    <section class="view" id="v-presets"></section>
+    <section class="view" id="v-setup"></section>
+  </main>
+  <nav>
+    <button data-v="live" class="on"><b>&#9655;</b>LIVE</button>
+    <button data-v="songs"><b>&#9835;</b>SONGS</button>
+    <button data-v="rig"><b>&#9673;</b>RIG</button>
+    <button data-v="presets"><b>&#9776;</b>PRESETS</button>
+    <button data-v="setup"><b>&#9881;</b>SETUP</button>
+  </nav>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const api = async (path, body) => {
+  const r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+};
+const toast = (t) => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 1800); };
+
+let S = null, info = null, presets = [], songs = [], lastRev = -1, view = "live", editing = null, queueMode = false, dragging = null;
+const P = {};   // param metadata by id
+
+// ---------- parameter mapping (JUCE NormalisableRange with skew) ----------
+const toProp = (m, v) => { const p = (v - m.min) / (m.max - m.min); return Math.pow(Math.min(1, Math.max(0, p)), m.skew || 1); };
+const fromProp = (m, p) => { let v = m.min + (m.max - m.min) * Math.exp(Math.log(Math.max(1e-9, p)) / (m.skew || 1)); if (p <= 0) v = m.min; if (m.step > 0) v = Math.round((v - m.min) / m.step) * m.step + m.min; return Math.min(m.max, Math.max(m.min, v)); };
+const fmt = (m, v) => {
+  if (m.type === "choice") return m.choices[Math.round(v)] ?? "";
+  if (m.type === "bool") return v > .5 ? "On" : "Off";
+  const u = m.unit || "";
+  if (!u) return (v * 10).toFixed(1);
+  if (u === "%") return v.toFixed(0) + "%";
+  if (u === "st") return (v > 0 ? "+" : "") + v.toFixed(0) + " st";
+  if (u === "Hz" || u === "ms") return (v >= 1000 && u === "Hz" ? (v / 1000).toFixed(1) + " k" : v.toFixed(0) + " ") + u;
+  if (u === ":1") return v.toFixed(1) + ":1";
+  return v.toFixed(u === "s" ? 2 : 1) + " " + u;
+};
+let sendTimer = {}, pendingVals = {};
+const setParam = (id, value, now = false) => {
+  pendingVals[id] = value;
+  if (S) S.params[id] = value;
+  const go = () => { const v = pendingVals[id]; delete pendingVals[id]; sendTimer[id] = null; api("param", { id, value: v }).catch(() => {}); };
+  if (now) { clearTimeout(sendTimer[id]); go(); return; }
+  if (!sendTimer[id]) sendTimer[id] = setTimeout(go, 45);
+};
+
+// ---------- navigation ----------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  view = b.dataset.v;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + view));
+  render(true);
+});
+
+// ---------- polling ----------
+let failures = 0;
+async function poll() {
+  try {
+    S = await api("state");
+    failures = 0;
+    $("#dot").classList.add("on"); $("#connText").textContent = "Connected";
+    $("#mIn").style.width = Math.min(100, S.meterIn * 100) + "%"; $("#mOut").style.width = Math.min(100, S.meterOut * 100) + "%";
+    if (S.rev !== lastRev) { lastRev = S.rev; await refreshLists(); render(true); } else render(false);
+  } catch (e) {
+    if (++failures > 2) { $("#dot").classList.remove("on"); $("#connText").textContent = "Reconnecting…"; }
+  }
+  setTimeout(poll, view === "live" ? 120 : 250);
+}
+async function refreshLists() {
+  const [p, s] = await Promise.all([api("presets"), api("songs")]);
+  presets = p.presets; songs = s.songs;
+}
+async function boot() {
+  try { info = await api("info"); info.params.forEach(m => P[m.id] = m); } catch (e) { setTimeout(boot, 1000); return; }
+  poll();
+}
+
+// ---------- rendering ----------
+const song = () => (S && S.songIndex >= 0) ? songs[S.songIndex] : null;
+function render(full) {
+  if (!S) return;
+  if (view === "live") renderLive(full);
+  else if (full && view === "songs") renderSongs();
+  else if (view === "rig") renderRig(full);
+  else if (full && view === "presets") renderPresets();
+  else if (full && view === "setup") renderSetup();
+}
+
+const STOMPS = [
+  ["mv_on", "HARMONY", "green", "#3fcf8a"], ["comp_on", "COMP", "blue", "#3f8cff"], ["od1_on", "OVERDRIVE", "red", "#ff5a3a"],
+  ["od2_on", "GOLD DRIVE", "gold", "#e3b23c"], ["cho_on", "CHORUS", "blue2", "#3fa8ff"], ["dly_on", "DELAY", "orange", "#ff8a2a"],
+  ["rev_on", "REVERB", "purple", "#a76cff"]];
+
+function renderLive(full) {
+  const el = $("#v-live"), sg = song();
+  if (full || !el.firstChild) {
+    el.innerHTML = "";
+    const top = h(`<div class="panel">
+      <div class="songbar">
+        <button class="btn sm" id="prevSong">&#8249;</button>
+        <div><div class="songname" id="sName"></div><div class="songmeta" id="sMeta"></div></div>
+        <button class="btn sm" id="nextSong">&#8250;</button>
+        <div class="transport">
+          <button class="tbtn" id="tRestart" title="Back to start">&#9198;</button>
+          <button class="tbtn play" id="tPlay">&#9654;</button>
+          <button class="tbtn loop" id="tLoop" title="Loop this section">&#10227;</button>
+        </div>
+      </div>
+      <div class="progress"><i id="sProg"></i></div>
+      <div class="beats" id="beats"></div>
+    </div>`);
+    el.append(top);
+    const ctl = h(`<div class="row" style="margin-top:14px">
+      <div class="seg" style="width:260px"><button id="qNow">JUMP NOW</button><button id="qEnd">AT SECTION END</button></div>
+      <span class="muted grow" id="extInfo"></span>
+      <button class="btn sm" id="prevSec">&#8249; Section</button><button class="btn sm" id="nextSec">Section &#8250;</button>
+    </div>`);
+    el.append(ctl);
+    el.append(h(`<div class="sections" id="secs"></div>`));
+    el.append(h(`<h2>Pedals</h2>`));
+    const st = h(`<div class="stomps"></div>`);
+    STOMPS.forEach(([id, name, img, c]) => {
+      const b = h(`<button class="stomp" data-id="${id}" style="--c:${c};background-image:url(/pedal/${img})"><i></i><span>${name}</span></button>`);
+      b.onclick = () => setParam(id, S.params[id] > .5 ? 0 : 1, true);
+      st.append(b);
+    });
+    el.append(st);
+    el.append(h(`<div class="panel livefoot"><span class="muted">SOUND</span><span class="presetpill grow" id="pName"></span>
+      <button class="btn sm" id="recall">Reset to saved</button><button class="btn gold sm" id="capture">Save sound to section</button></div>`));
+    $("#tPlay").onclick = () => api("transport", { action: "toggle" });
+    $("#tLoop").onclick = () => api("transport", { action: "loop", on: !S.loop });
+    $("#tRestart").onclick = () => api("transport", { action: "restart" });
+    $("#qNow").onclick = () => { queueMode = false; renderLive(false); };
+    $("#qEnd").onclick = () => { queueMode = true; renderLive(false); };
+    $("#prevSec").onclick = () => api("transport", { action: "prev", queued: queueMode });
+    $("#nextSec").onclick = () => api("transport", { action: "next", queued: queueMode });
+    $("#prevSong").onclick = () => songs.length && api("song", { action: "load", index: ((S.songIndex < 0 ? 0 : S.songIndex) - 1 + songs.length) % songs.length });
+    $("#nextSong").onclick = () => songs.length && api("song", { action: "load", index: (S.songIndex + 1) % songs.length });
+    $("#capture").onclick = async () => { if (S.section < 0) return toast("Load a song first"); await api("section", { action: "capture", section: S.section }); toast("Saved to " + (sg?.sections[S.section]?.name || "section")); };
+    $("#recall").onclick = () => S.section >= 0 && api("section", { action: "recall", section: S.section });
+    const secs = $("#secs");
+    if (!sg) secs.append(h(`<div class="panel empty" style="grid-column:1/-1">No song loaded. Pick one in <b>SONGS</b> or make your first song there.</div>`));
+    else sg.sections.forEach((s, i) => {
+      const t = h(`<button class="sec" style="--c:${esc(s.colour)}"><div class="n">${esc(s.name)}</div><div class="b">${s.bars} BARS${s.bpm > 0 ? " · " + s.bpm + " BPM" : ""}</div><span class="tag"></span><div class="fill"></div>${s.hasSound ? "" : '<span class="nosound">no sound saved</span>'}</button>`);
+      t.onclick = () => api("transport", { action: "jump", section: i, queued: queueMode });
+      secs.append(t);
+    });
+  }
+  // live values
+  $("#sName").textContent = sg ? sg.name : "No song";
+  $("#sMeta").textContent = sg ? `${sg.bpm} BPM · ${sg.beatsPerBar}/4 · ${sg.sections.length} SECTIONS` : "";
+  $("#tPlay").classList.toggle("on", S.playing); $("#tPlay").innerHTML = S.playing ? "&#10074;&#10074;" : "&#9654;";
+  $("#tLoop").classList.toggle("on", S.loop);
+  $("#qNow").classList.toggle("on", !queueMode); $("#qEnd").classList.toggle("on", queueMode);
+  $("#pName").textContent = S.preset;
+  $("#extInfo").textContent = S.ext ? "Following Playback (MIDI clock)" : (S.follow ? "Internal clock · follows MIDI when Playback sends clock" : "Internal clock");
+  const total = sg ? sg.sections.reduce((a, s, i) => a + s.bars * (s.beatsPerBar || sg.beatsPerBar), 0) : 0;
+  $("#sProg").style.width = total ? Math.min(100, S.pos / total * 100) + "%" : "0";
+  const meter = sg && S.section >= 0 ? (sg.sections[S.section]?.beatsPerBar || sg.beatsPerBar) : 4;
+  const beats = $("#beats");
+  if (beats.children.length !== meter + 1) { beats.innerHTML = ""; for (let i = 0; i < meter; i++) beats.append(h(`<span class="${i === 0 ? "one" : ""}"></span>`)); beats.append(h(`<div class="pos"></div>`)); }
+  const bi = Math.floor(S.beat);
+  [...beats.children].forEach((b, i) => { if (i < meter) b.classList.toggle("on", S.playing && i === bi); });
+  const barsInSec = sg && S.section >= 0 ? sg.sections[S.section]?.bars : 0;
+  beats.lastChild.textContent = sg && S.section >= 0 ? `BAR ${Math.min(S.bar, barsInSec)} / ${barsInSec}` : "";
+  document.querySelectorAll("#secs .sec").forEach((t, i) => {
+    const cur = i === S.section, q = i === S.queued;
+    t.classList.toggle("cur", cur); t.classList.toggle("q", q && !cur);
+    t.querySelector(".tag").textContent = cur ? (S.loop ? "LOOPING" : (S.playing ? "NOW" : "READY")) : (q ? "NEXT" : "");
+    t.querySelector(".fill").style.width = cur && S.sectionLength > 0 ? Math.min(100, (S.pos - S.sectionStart) / S.sectionLength * 100) + "%" : "0";
+  });
+  document.querySelectorAll(".stomp").forEach(b => b.classList.toggle("on", S.params[b.dataset.id] > .5));
+}
+
+// ---------- RIG ----------
+const GROUPS = [
+  ["Amp", "amp_on", ["amp_type", "@amp"]],
+  ["Cabinet", "cab_on", ["cab_type", "cab_mic_a", "cab_mic_b", "cab_mic_mix", "cab_room", "cab_locut", "cab_hicut", "cab_level"]],
+  ["Harmony", "mv_on", ["mv1_semi", "mv1_level", "mv2_semi", "mv2_level", "mv_dry"]],
+  ["Compressor", "comp_on", ["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup", "comp_mix"]],
+  ["Overdrive", "od1_on", ["od1_drive", "od1_tone", "od1_level"]],
+  ["Gold Drive", "od2_on", ["od2_gain", "od2_treble", "od2_level"]],
+  ["Chorus", "cho_on", ["cho_rate", "cho_depth", "cho_mix"]],
+  ["Delay", "dly_on", ["dly_time", "dly_fb", "dly_mix", "dly_tone", "dly_ping"]],
+  ["Reverb", "rev_on", ["rev_decay", "rev_tone", "rev_mix"]],
+  ["EQ", "eq_on", ["eq_b0", "eq_b1", "eq_b2", "eq_b3", "eq_b4", "eq_b5", "eq_b6", "eq_b7", "eq_b8"]],
+  ["Tuning & Gate", "gate_on", ["transpose", "gate_thresh"]],
+];
+const AMP_PREFIX = ["rect", "blues", "brit"];
+const shortName = (m) => m.name.replace(/^(Comp|Green Drive|Gold Drive|Chorus|Delay|Reverb|Cab|Voicer|Gate)\s+/, "").replace(/^Riot |^Soloist |^Cathedral /, "");
+function ctlFor(id) {
+  const m = P[id]; if (!m) return null;
+  const v = S.params[id];
+  if (m.type === "choice") {
+    if (m.choices.length <= 4) {
+      const seg = h(`<div class="ctl"><label>${esc(shortName(m))}</label><div class="seg" style="grid-column:2/4"></div></div>`);
+      m.choices.forEach((c, i) => { const b = h(`<button data-i="${i}">${esc(c.replace("1x12 Soloist Open Back", "1x12 Open").replace("Dynamic Off-Axis", "Off-Axis"))}</button>`); b.onclick = () => { setParam(id, i, true); renderRig(true); }; seg.lastChild.append(b); });
+      seg.dataset.id = id; return seg;
+    }
+  }
+  if (m.type === "bool") {
+    const r = h(`<div class="ctl"><label>${esc(shortName(m))}</label><div></div><div class="toggle" style="justify-self:end"></div></div>`);
+    r.dataset.id = id; r.lastChild.onclick = () => setParam(id, S.params[id] > .5 ? 0 : 1, true);
+    return r;
+  }
+  const r = h(`<div class="ctl"><label>${esc(shortName(m))}</label><input type="range" min="0" max="1" step="0.001"><output></output></div>`);
+  r.dataset.id = id;
+  const inp = r.querySelector("input");
+  inp.addEventListener("pointerdown", () => dragging = id);
+  inp.addEventListener("pointerup", () => { dragging = null; setParam(id, fromProp(m, +inp.value), true); });
+  inp.addEventListener("input", () => { const val = fromProp(m, +inp.value); setParam(id, val); r.querySelector("output").textContent = fmt(m, val); inp.style.setProperty("--p", inp.value * 100 + "%"); });
+  inp.addEventListener("dblclick", () => { setParam(id, m.def, true); });
+  return r;
+}
+function renderRig(full) {
+  const el = $("#v-rig");
+  if (full || !el.firstChild) {
+    el.innerHTML = "";
+    const tp = h(`<div class="panel row" style="margin-bottom:14px"><span class="presetpill grow">${esc(S.preset)}</span>
+      <button class="btn sm" id="rigCapture">Save to section</button><button class="btn gold sm" id="rigSave">Save preset</button></div>`);
+    el.append(tp);
+    $("#rigCapture").onclick = async () => { if (S.section < 0) return toast("Load a song first"); await api("section", { action: "capture", section: S.section }); toast("Saved to section"); };
+    $("#rigSave").onclick = () => { savePresetAs(); };
+    const blocks = h(`<div class="blocks"></div>`);
+    GROUPS.forEach(([name, onId, ids]) => {
+      const b = h(`<div class="panel block"><h3>${name}<div class="toggle sw" data-id="${onId}"></div></h3></div>`);
+      b.querySelector(".sw").onclick = () => setParam(onId, S.params[onId] > .5 ? 0 : 1, true);
+      ids.forEach(id => {
+        if (id === "@amp") { const pre = AMP_PREFIX[Math.round(S.params.amp_type)]; ["gain", "bass", "mid", "treble", "presence", "master"].forEach(k => { const c = ctlFor(pre + "_" + k); c && b.append(c); }); }
+        else { const c = ctlFor(id); c && b.append(c); }
+      });
+      blocks.append(b);
+    });
+    el.append(blocks);
+  }
+  el.querySelectorAll("[data-id]").forEach(r => {
+    const id = r.dataset.id, m = P[id], v = S.params[id]; if (!m || v === undefined) return;
+    if (r.classList.contains("toggle")) { r.classList.toggle("on", v > .5); return; }
+    const tg = r.querySelector(".toggle"); if (tg) { tg.classList.toggle("on", v > .5); return; }
+    const seg = r.querySelector(".seg"); if (seg) { [...seg.children].forEach((b, i) => b.classList.toggle("on", i === Math.round(v))); return; }
+    const inp = r.querySelector("input[type=range]");
+    if (inp && dragging !== id && pendingVals[id] === undefined) { const p = toProp(m, v); inp.value = p; inp.style.setProperty("--p", p * 100 + "%"); r.querySelector("output").textContent = fmt(m, v); }
+  });
+}
+
+// ---------- PRESETS ----------
+let presetFilter = "";
+async function savePresetAs(def) {
+  const name = prompt("Save preset as", def || S.preset.replace(/^\d\d - /, ""));
+  if (!name) return;
+  await api("preset", { action: "save", name }); toast("Saved " + name);
+}
+function renderPresets() {
+  const el = $("#v-presets"); el.innerHTML = "";
+  el.append(h(`<div class="row"><input type="text" id="pSearch" placeholder="Search presets" class="grow" style="max-width:420px" value="${esc(presetFilter)}"><button class="btn gold" id="pSave">Save current as…</button></div>`));
+  $("#pSave").onclick = () => savePresetAs();
+  const list = h(`<div class="plist" style="margin-top:14px"></div>`);
+  presets.forEach((p, i) => {
+    if (presetFilter && !p.name.toLowerCase().includes(presetFilter.toLowerCase())) return;
+    const it = h(`<div class="pitem ${i === S.presetIndex ? "cur" : ""}"><button class="star ${p.fav ? "on" : ""}">&#9733;</button><span class="name">${esc(p.name)}</span><span class="kind">${p.factory ? "FACTORY" : "USER"}</span></div>`);
+    it.onclick = () => api("preset", { action: "load", index: i });
+    it.querySelector(".star").onclick = (e) => { e.stopPropagation(); api("preset", { action: "fav", index: i }); };
+    if (!p.factory) {
+      const ren = h(`<button class="btn sm">Rename</button>`), del = h(`<button class="btn sm danger">Delete</button>`);
+      ren.onclick = (e) => { e.stopPropagation(); const n = prompt("Rename preset", p.name); n && api("preset", { action: "rename", index: i, name: n }); };
+      del.onclick = (e) => { e.stopPropagation(); confirm(`Delete "${p.name}"?`) && api("preset", { action: "delete", index: i }); };
+      it.append(ren, del);
+    }
+    list.append(it);
+  });
+  el.append(list);
+  const s = $("#pSearch"); s.oninput = () => { presetFilter = s.value; const pos = s.selectionStart; renderPresets(); const n = $("#pSearch"); n.focus(); n.setSelectionRange(pos, pos); };
+}
+
+// ---------- SONGS ----------
+const QUICK = [["Intro", "#6fa8ff"], ["Verse", "#49d18c"], ["Pre-Chorus", "#e3b23c"], ["Chorus", "#ff5a3a"], ["Post-Chorus", "#ff8a2a"], ["Bridge", "#a76cff"], ["Vamp", "#ff6fae"], ["Interlude", "#4fd1d9"], ["Turnaround", "#c9a24a"], ["Tag", "#f2f2f2"], ["Outro", "#8a8a9a"]];
+function renderSongs() {
+  const el = $("#v-songs"); el.innerHTML = "";
+  if (editing) return renderEditor(el);
+  el.append(h(`<div class="row"><div class="big grow">Setlist</div><button class="btn gold" id="newSong">+ New song</button></div>`));
+  $("#newSong").onclick = () => { editing = { song: { name: "New Song", bpm: 120, beatsPerBar: 4, sections: [] }, previousName: "" }; renderSongs(); };
+  const list = h(`<div class="plist slist" style="margin-top:14px"></div>`);
+  if (!songs.length) list.append(h(`<div class="panel empty">No songs yet. Tap <b>+ New song</b>, add sections (Verse, Chorus, Vamp…), give each one a sound, then play.</div>`));
+  songs.forEach((s, i) => {
+    const bars = s.sections.reduce((a, x) => a + x.bars, 0);
+    const it = h(`<div class="pitem ${i === S.songIndex ? "cur" : ""}"><span class="name">${esc(s.name)}<small>${s.bpm} BPM · ${s.sections.length} sections · ${bars} bars</small></span></div>`);
+    const up = h(`<button class="btn sm">&#9650;</button>`), dn = h(`<button class="btn sm">&#9660;</button>`), ed = h(`<button class="btn sm">Edit</button>`), ld = h(`<button class="btn gold sm">Load</button>`);
+    const move = (d) => { const n = songs.map(x => x.name); const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; api("song", { action: "order", names: n }); };
+    up.onclick = (e) => { e.stopPropagation(); move(-1); }; dn.onclick = (e) => { e.stopPropagation(); move(1); };
+    ed.onclick = async (e) => { e.stopPropagation(); const full = await api("song?name=" + encodeURIComponent(s.name)); editing = { song: full, previousName: s.name }; if (i !== S.songIndex) await api("song", { action: "load", index: i }); renderSongs(); };
+    ld.onclick = (e) => { e.stopPropagation(); api("song", { action: "load", index: i }).then(() => document.querySelector('nav [data-v="live"]').click()); };
+    it.append(up, dn, ed, ld);
+    list.append(it);
+  });
+  el.append(list);
+}
+function renderEditor(el) {
+  const sg = editing.song;
+  const loaded = S.songIndex >= 0 && songs[S.songIndex]?.name === editing.previousName && editing.previousName;
+  el.append(h(`<div class="row"><button class="btn sm" id="back">&#8249; Setlist</button><div class="big grow">${editing.previousName ? "Edit song" : "New song"}</div>
+    ${editing.previousName ? '<button class="btn danger sm" id="delSong">Delete</button>' : ""}<button class="btn gold" id="saveSong">Save song</button></div>`));
+  const meta = h(`<div class="panel" style="margin-top:14px"><div class="row">
+    <div class="grow"><div class="muted">NAME</div><input type="text" id="eName"></div>
+    <div style="width:110px"><div class="muted">BPM</div><input type="number" id="eBpm" min="20" max="400" step="0.5"></div>
+    <div style="width:110px"><div class="muted">BEATS / BAR</div><input type="number" id="eMeter" min="1" max="16"></div></div></div>`);
+  el.append(meta);
+  $("#eName").value = sg.name; $("#eBpm").value = sg.bpm; $("#eMeter").value = sg.beatsPerBar;
+  $("#eName").oninput = (e) => sg.name = e.target.value; $("#eBpm").oninput = (e) => sg.bpm = +e.target.value || 120; $("#eMeter").oninput = (e) => sg.beatsPerBar = +e.target.value || 4;
+  el.append(h(`<h2>Sections</h2>`));
+  el.append(h(`<div class="muted" style="margin-bottom:10px">${loaded ? "To give a section its sound: dial it in on the RIG tab (or load a preset), then tap <b>Use current sound</b>. Bars and tempo set when the next section starts." : "Save the song first, then you can store a sound in each section."}</div>`));
+  const box = h(`<div class="editor"></div>`);
+  sg.sections.forEach((s, i) => {
+    const r = h(`<div class="secrow"><input type="color"><input type="text" placeholder="Section name"><input type="number" min="1" max="999" title="Bars"><input type="number" min="0" max="400" step="0.5" title="Tempo (0 = song)" placeholder="BPM"><span class="${s.sound ? "has" : "hasnt"}">${s.sound ? "&#9679; sound" : "no sound"}</span>
+      <div class="acts"><button class="btn sm" data-a="up">&#9650;</button><button class="btn sm" data-a="dn">&#9660;</button><button class="btn sm" data-a="dup">Copy</button>
+      ${loaded ? '<button class="btn sm" data-a="hear">Hear</button><button class="btn gold sm" data-a="cap">Use current sound</button>' : ""}<button class="btn sm danger" data-a="del">&#10005;</button></div></div>`);
+    const [col, nm, bars, bpm] = r.querySelectorAll("input");
+    col.value = s.colour || "#c9a24a"; nm.value = s.name; bars.value = s.bars; bpm.value = s.bpm || "";
+    col.oninput = () => s.colour = col.value; nm.oninput = () => s.name = nm.value; bars.oninput = () => s.bars = Math.max(1, +bars.value || 1); bpm.oninput = () => s.bpm = +bpm.value || 0;
+    r.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
+      const a = b.dataset.a;
+      if (a === "up" && i > 0) [sg.sections[i - 1], sg.sections[i]] = [sg.sections[i], sg.sections[i - 1]];
+      if (a === "dn" && i < sg.sections.length - 1) [sg.sections[i + 1], sg.sections[i]] = [sg.sections[i], sg.sections[i + 1]];
+      if (a === "dup") sg.sections.splice(i + 1, 0, JSON.parse(JSON.stringify(s)));
+      if (a === "del") sg.sections.splice(i, 1);
+      if (a === "hear") { if (s.sound) await api("section", { action: "recall", section: i }); else toast("No sound saved yet"); return; }
+      if (a === "cap") {
+        await saveEditing(false);
+        await api("section", { action: "capture", section: i });
+        editing.song = await api("song?name=" + encodeURIComponent(sg.name)); editing.previousName = sg.name;
+        toast(`${s.name}: sound saved`);
+      }
+      renderSongs();
+    });
+    box.append(r);
+  });
+  el.append(box);
+  const chips = h(`<div class="chips" style="margin-top:6px"></div>`);
+  QUICK.forEach(([n, c]) => { const b = h(`<button class="chip" style="border-color:${c}66">+ ${n}</button>`); b.onclick = () => { sg.sections.push({ name: n, bars: n === "Vamp" ? 4 : 8, bpm: 0, beatsPerBar: 0, colour: c }); renderSongs(); }; chips.append(b); });
+  el.append(chips);
+  $("#back").onclick = () => { editing = null; renderSongs(); };
+  $("#saveSong").onclick = async () => { if (await saveEditing(true)) { editing = null; renderSongs(); } };
+  const del = $("#delSong"); if (del) del.onclick = async () => { if (!confirm(`Delete "${editing.previousName}"?`)) return; await api("song", { action: "delete", name: editing.previousName }); editing = null; await refreshLists(); renderSongs(); };
+}
+async function saveEditing(announce) {
+  const sg = editing.song;
+  if (!sg.name.trim()) { toast("Give the song a name"); return false; }
+  try {
+    await api("song", { action: "save", song: sg, previousName: editing.previousName });
+    const wasNew = !editing.previousName;
+    editing.previousName = sg.name;
+    await refreshLists();
+    if (wasNew) await api("song", { action: "load", index: songs.findIndex(x => x.name === sg.name) });
+    if (announce) toast("Song saved");
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+// ---------- SETUP ----------
+function renderSetup() {
+  const el = $("#v-setup"); el.innerHTML = "";
+  const addrs = (info.addresses || []).map(a => `<div style="font:600 18px Text;color:#fff;margin:6px 0">${esc(a)}</div>`).join("");
+  el.append(h(`<div class="panel"><div class="row"><div class="grow"><div class="big">Follow MultiTracks Playback</div>
+    <div class="muted" style="margin-top:6px">When Playback sends MIDI clock and song position, Trinity follows it: loops and jumps in Playback move your sound with them. With no clock it runs on its own.</div></div>
+    <div class="toggle ${S.follow ? "on" : ""}" id="follow"></div></div></div>`));
+  $("#follow").onclick = () => api("transport", { action: "follow", on: !S.follow }).then(() => { S.follow = !S.follow; renderSetup(); });
+  el.append(h(`<h2>MIDI from Playback</h2>`));
+  el.append(h(`<div class="panel muted" style="line-height:1.7">
+    <b style="color:#fff">Clock + Song Position:</b> follows the timeline (sections switch on the downbeat).<br>
+    <b style="color:#fff">Program Change 0, 1, 2…</b> jumps to section 1, 2, 3… of the loaded song.<br>
+    <b style="color:#fff">CC 16, value 0, 1, 2…</b> loads song 1, 2, 3… of the setlist.<br>
+    On the Mac, pick the MIDI input in Trinity's audio settings (Options › Audio/MIDI Settings).</div>`));
+  el.append(h(`<h2>Connect another device</h2>`));
+  el.append(h(`<div class="panel"><div class="muted">Same Wi-Fi as the Mac, open one of these in Safari, then Share › Add to Home Screen:</div>${addrs}<div class="muted" style="margin-top:10px">Apollo Trinity ${esc(info.version)}</div></div>`));
+}
+
+boot();
+</script>
+</body>
+</html>

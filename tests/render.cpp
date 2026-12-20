@@ -18,6 +18,117 @@ int main (int argc, char** argv)
     const juce::String mode (argv[1]);
     ApolloAudioProcessor proc;
 
+    if (mode == "spill")       // spill: patch changes keep delay/reverb tails; amp switches are click-free
+    {
+        const double fs = 48000.0; const int bs = 128;
+        proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+        auto set = [&] (const char* id, float v) { auto* rp = proc.apvts.getParameter (id); rp->setValueNotifyingHost (rp->convertTo0to1 (v)); };
+        auto run = [&] (bool patchChange, bool ampSwitch) -> std::pair<double, double>
+        {
+            proc.setCurrentProgram (0);
+            set ("dly_on", 1); set ("dly_fb", 0.7f); set ("dly_mix", 0.8f); set ("dly_time", 300); set ("rev_on", 1); set ("rev_mix", 0.5f); set ("rev_decay", 3.0f);
+            settle (proc, bs);
+            juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m;
+            std::vector<float> out;
+            double phase = 0.0;
+            for (int blk = 0; blk < (int) (3.0 * fs / bs); ++blk)
+            {
+                const double t = blk * bs / fs;
+                if (blk == (int) (1.0 * fs / bs))
+                {
+                    if (patchChange) { auto snd = proc.captureSound(); snd.getDynamicObject()->setProperty ("dly_on", 0.0f); snd.getDynamicObject()->setProperty ("rev_on", 0.0f); proc.applySound (snd); }
+                    if (ampSwitch) set ("amp_type", 2);
+                }
+                for (int i = 0; i < bs; ++i)
+                {
+                    const float x = (t < 0.5 ? 0.3f : (ampSwitch ? 0.3f : 0.0f)) * (float) std::sin (phase); phase += 2.0 * juce::MathConstants<double>::pi * 110.0 / fs;
+                    b.setSample (0, i, x); b.setSample (1, i, x);
+                }
+                proc.processBlock (b, m); proc.handleAsyncUpdate();
+                for (int i = 0; i < bs; ++i) out.push_back (b.getSample (0, i));
+            }
+            double tail = 0.0; for (int i = (int) (1.2 * fs); i < (int) (2.0 * fs); ++i) tail += out[(size_t) i] * out[(size_t) i];
+            double jump = 0.0; for (int i = (int) (0.98 * fs); i < (int) (1.1 * fs); ++i) jump = std::max (jump, (double) std::abs (out[(size_t) i] - out[(size_t) i - 1]));
+            double ref = 0.0; for (int i = (int) (0.7 * fs); i < (int) (0.9 * fs); ++i) ref = std::max (ref, (double) std::abs (out[(size_t) i] - out[(size_t) i - 1]));
+            return { std::sqrt (tail / (0.8 * fs)), ampSwitch ? jump / std::max (1e-9, ref) : 0.0 };
+        };
+        auto [noChange, j0] = run (false, false);
+        auto [withChange, j1] = run (true, false);
+        auto [ampTail, jumpRatio] = run (false, true);
+        printf ("tail rms 1.2-2.0s: no patch change %.5f, patch change to dry sound %.5f (ratio %.2f)\n", noChange, withChange, withChange / noChange);
+        printf ("amp switch: max sample step around switch / steady-state step = %.2f\n", jumpRatio);
+        return 0;
+    }
+
+    if (mode == "song")        // song: internal clock, section timing, loop, queue, MIDI clock + SPP + program change
+    {
+        const double fs = 48000.0; const int bs = 64;
+        proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+        for (auto& f : apollo::SongLibrary::dir().findChildFiles (juce::File::findFiles, false, "*.json")) f.deleteFile();
+        proc.songs.refresh();
+        auto set = [&] (const char* id, float v) { auto* rp = proc.apvts.getParameter (id); rp->setValueNotifyingHost (rp->convertTo0to1 (v)); };
+        apollo::Song song; song.name = "Test Song"; song.bpm = 120.0; song.beatsPerBar = 4;
+        const char* names[3] { "Verse", "Chorus", "Vamp" };
+        const int bars[3] { 2, 1, 1 };
+        for (int i = 0; i < 3; ++i)
+        {
+            proc.setCurrentProgram (0); set ("rect_gain", 0.1f + 0.3f * (float) i);
+            apollo::Section s; s.name = names[i]; s.bars = bars[i]; s.sound = proc.captureSound(); song.sections.push_back (s);
+        }
+        proc.songs.save (song);
+        proc.loadSong (0);
+        juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer none;
+        auto gainNow = [&] { return proc.apvts.getRawParameterValue ("rect_gain")->load(); };
+        auto runFor = [&] (double sec, juce::MidiBuffer* midiFn (int)) -> void {};
+        (void) runFor;
+        double t = 0.0; int lastSec = proc.getSection();
+        auto step = [&] (juce::MidiBuffer& m)
+        {
+            b.clear(); proc.processBlock (b, m); proc.handleAsyncUpdate(); t += bs / fs;
+            if (proc.getSection() != lastSec) { printf ("  t=%.3fs  pos=%.3f beats  -> %s (gain %.2f)\n", t, proc.posBeats.load(), proc.currentSong()->sections[(size_t) proc.getSection()].name.toRawUTF8(), gainNow()); lastSec = proc.getSection(); }
+        };
+        printf ("internal clock 120 bpm, Verse 2 bars, Chorus 1, Vamp 1 (expect changes ~4.0s and ~6.0s, minus 25 ms):\n");
+        proc.play();
+        while (t < 9.0 && (proc.playing.load() || t < 0.1)) step (none);
+        printf ("  stopped at end: playing=%d pos=%.2f\n", (int) proc.playing.load(), proc.posBeats.load());
+
+        printf ("loop Chorus for 3 s:\n");
+        proc.jumpToSection (1, false); proc.setLoop (true); proc.play(); t = 0.0;
+        while (t < 3.0) step (none);
+        printf ("  after 3 s: section=%s pos=%.2f\n", proc.currentSong()->sections[(size_t) proc.getSection()].name.toRawUTF8(), proc.posBeats.load());
+        printf ("queue Verse while looping, release loop:\n");
+        proc.jumpToSection (0, true); t = 0.0;
+        while (t < 2.5) step (none);
+        proc.setLoop (false); proc.stop();
+
+        printf ("MIDI: Start + clock at 100 bpm, then SPP to beat 8, then Program Change 2:\n");
+        t = 0.0; proc.jumpToSection (0, false);
+        const double tickEvery = 60.0 / 100.0 / 24.0; double nextTick = 0.0; bool started = false;
+        while (t < 6.0)
+        {
+            juce::MidiBuffer m;
+            if (! started) { m.addEvent (juce::MidiMessage::midiStart(), 0); started = true; }
+            for (int i = 0; i < bs; ++i) { const double ts = t + i / fs; if (ts >= nextTick) { m.addEvent (juce::MidiMessage::midiClock(), i); nextTick += tickEvery; } }
+            if (std::abs (t - 3.0) < bs / fs * 0.5) m.addEvent (juce::MidiMessage::songPositionPointer (32), 0);
+            step (m);
+        }
+        printf ("  ext clock active=%d pos=%.2f\n", (int) proc.extClockActive.load(), proc.posBeats.load());
+        { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::midiStop(), 0); m.addEvent (juce::MidiMessage::programChange (1, 2), 1); step (m); }
+        printf ("  after PC 2: section=%s playing=%d\n", proc.currentSong()->sections[(size_t) proc.getSection()].name.toRawUTF8(), (int) proc.playing.load());
+        return 0;
+    }
+
+    if (mode == "serve")       // serve <seconds>: runs the iPad remote with a message loop
+    {
+        proc.setPlayConfigDetails (2, 2, 48000.0, 256); proc.prepareToPlay (48000.0, 256);
+        printf ("remote on port %d\n", proc.getRemotePort()); fflush (stdout);
+        const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) (juce::String (argv[2]).getIntValue() * 1000);
+        juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer m;
+        while (juce::Time::getMillisecondCounter() < until)
+        { b.clear(); proc.processBlock (b, m); juce::MessageManager::getInstance()->runDispatchLoopUntil (5); }
+        return 0;
+    }
+
     if (mode == "shots")
     {
         const juce::File dir (argv[2]); dir.createDirectory();
@@ -34,6 +145,7 @@ int main (int argc, char** argv)
         for (int page = 0; page < 5; ++page) { e->showPage (page); shot ("page" + juce::String (page)); }
         e->showPage (0); e->showTuner (true); proc.tunerActive.store (true); shot ("tuner"); e->showTuner (false);
         e->showPresets (true); shot ("presets"); e->showPresets (false);
+        if (! proc.songs.songs.empty()) { proc.setPlayConfigDetails (2, 2, 48000.0, 256); proc.prepareToPlay (48000.0, 256); proc.loadSong (0); proc.jumpToSection (3, false); proc.setLoop (true); proc.play(); juce::AudioBuffer<float> sb (2, 256); juce::MidiBuffer sm; for (int k = 0; k < 400; ++k) { sb.clear(); proc.processBlock (sb, sm); } proc.handleAsyncUpdate(); e->showPage (0); shot ("song"); }
         for (int a = 1; a < 3; ++a)
         {
             auto* prm = proc.apvts.getParameter ("amp_type"); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a));

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "Remote.h"
 
 using APVTS = juce::AudioProcessorValueTreeState;
 using namespace apollo;
@@ -130,9 +131,16 @@ ApolloAudioProcessor::ApolloAudioProcessor()
 {
     oversamplers[0] = std::make_unique<juce::dsp::Oversampling<float>> (1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
     oversamplers[1] = std::make_unique<juce::dsp::Oversampling<float>> (1, 3, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+    if (! juce::SystemStats::getEnvironmentVariable ("APOLLO_NO_REMOTE", {}).isNotEmpty())
+    {
+        remote = std::make_unique<RemoteServer> (*this);
+        remote->start();
+    }
 }
 
-ApolloAudioProcessor::~ApolloAudioProcessor() { cancelPendingUpdate(); }
+ApolloAudioProcessor::~ApolloAudioProcessor() { remote.reset(); cancelPendingUpdate(); }
+
+int ApolloAudioProcessor::getRemotePort() const { return remote != nullptr ? remote->port() : 0; }
 
 bool ApolloAudioProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -145,7 +153,9 @@ void ApolloAudioProcessor::prepareOversampledChain (int quality)
 {
     activeQuality = quality;
     const double osFs = fs * (quality == 0 ? 4.0 : 8.0);
-    od1.prepare (osFs); od2.prepare (osFs); amp.prepare (osFs);
+    od1.prepare (osFs); od2.prepare (osFs);
+    for (auto& a : amps) a.prepare (osFs);
+    ampXfade = 0; ampXfadeLen = juce::jmax (1, (int) (0.04 * osFs));
     oversamplers[quality]->reset();
     osLatency = (int) std::lround (oversamplers[quality]->getLatencyInSamples());
     pendingLatency.store (osLatency + (transposeState > 0 ? transposer[transposeState - 1].latency() : 0));
@@ -158,7 +168,14 @@ void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     for (auto& o : oversamplers) o->initProcessing ((size_t) maxBlock);
 
     gate.prepare (fs); voicer.prepare (fs); comp.prepare (fs); eq.prepare (fs);
-    chorus.prepare (fs); delay.prepare (fs); reverb.prepare (fs);
+    chorus.prepare (fs);
+    for (auto& f : fx)
+    {
+        f.delay.prepare (fs); f.reverb.prepare (fs);
+        f.input.prepare (fs, 12.0f); f.dlyIn.prepare (fs, 12.0f); f.revIn.prepare (fs, 12.0f);
+        f.input.snap (0.0f); f.dlyIn.snap (0.0f); f.revIn.snap (0.0f); f.dlyRun = f.revRun = false;
+    }
+    fxCur = 0; fx[0].input.snap (1.0f); seenPatchGen = patchGen.load();
     transposer[0].prepare (fs, false); transposer[1].prepare (fs, true);
     tunerLp.setCutoff (2500.0, fs); tunerLp.reset(); tunerPhase = 0; muteGain.prepare (fs, 15.0f); muteGain.snap (1.0f);
     transposeState = 0;
@@ -173,8 +190,9 @@ void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
 
     for (auto& s : ampSmooth) s.cur = -1.0f;
     activeAmp = (int) p ("amp_type");
-    amp.setType ((AmpType) activeAmp);
+    ampCur = 0;
     prepareOversampledChain ((int) p ("quality"));
+    amps[0].setType ((AmpType) activeAmp); amps[0].reset();
     setLatencySamples (pendingLatency.load());
 
     cab.prepare ({ fs, (juce::uint32) maxBlock, 1 });
@@ -208,6 +226,11 @@ void ApolloAudioProcessor::handleAsyncUpdate()
     }
     if (getLatencySamples() != pendingLatency.load())
         setLatencySamples (pendingLatency.load());
+
+    // transport requests from the audio thread / MIDI
+    if (const int ms = midiSong.exchange (-1); ms >= 0) loadSong (ms);
+    if (const int pc = midiProgram.exchange (-1); pc >= 0) jumpToSection (pc, false);
+    if (const int want = sectionRequest.load(); want >= 0 && want != appliedSection) applySection (want);
 }
 
 void ApolloAudioProcessor::loadUserIR (const juce::File& f)
@@ -245,10 +268,12 @@ void ApolloAudioProcessor::setMic (int slot, int type)
 }
 
 //==============================================================================
-void ApolloAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void ApolloAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels(), total = buffer.getNumSamples();
+    runTransport (midi, total);
+    midi.clear();
     if (total == 0 || numOut == 0) return;
 
     const int chan = (int) p ("in_chan");
@@ -302,7 +327,14 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
     if (quality != activeQuality) { prepareOversampledChain (quality); fadeIn = 0; triggerAsyncUpdate(); }
 
     const int ampType = juce::jlimit (0, 2, (int) p ("amp_type"));
-    if (ampType != activeAmp) { activeAmp = ampType; amp.setType ((AmpType) ampType); amp.reset(); fadeIn = 0; for (auto& s : ampSmooth) s.cur = -1.0f; }
+    if (ampType != activeAmp)
+    {
+        // gapless: the new amp warms up in the spare slot and crossfades in over 40 ms
+        activeAmp = ampType; ampCur ^= 1;
+        amps[(size_t) ampCur].setType ((AmpType) ampType); amps[(size_t) ampCur].reset();
+        ampXfade = ampXfadeLen;
+        for (auto& s : ampSmooth) s.cur = -1.0f;
+    }
 
     od1.set (p ("od1_drive"), p ("od1_tone"), p ("od1_level"));
     od2.set (p ("od2_gain"), p ("od2_treble"), p ("od2_level"));
@@ -319,7 +351,7 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
             if (s.cur < 0.0f) s.cur = t; else s.cur += a * (t - s.cur);
             v[k] = s.cur;
         }
-        amp.setParams ({ v[0], v[1], v[2], v[3], v[4], v[5] });
+        amps[(size_t) ampCur].setParams ({ v[0], v[1], v[2], v[3], v[4], v[5] });
     }
 
     const int cabType = (int) p ("cab_type");
@@ -335,9 +367,27 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         eq.setBand (i, p (ids[i]));
     }
     chorus.set (p ("cho_rate"), p ("cho_depth"), choOn ? p ("cho_mix") : 0.0f);
-    delay.setTone (p ("dly_tone"));
-    delay.set (p ("dly_time"), p ("dly_fb"), dlyOn ? p ("dly_mix") : 0.0f, p ("dly_ping") > 0.5f);
-    reverb.set (p ("rev_decay"), p ("rev_tone"), revOn ? p ("rev_mix") : 0.0f);
+    // patch change: the current effects become trails (input fades out, tails keep ringing), fresh slot takes over
+    if (const int g = patchGen.load(); g != seenPatchGen)
+    {
+        seenPatchGen = g;
+        fx[(size_t) fxCur].input.set (0.0f);
+        fxCur ^= 1;
+        auto& f = fx[(size_t) fxCur];
+        f.delay.reset(); f.reverb.reset();
+        f.dlyRun = f.revRun = false;
+        f.input.snap (1.0f); f.dlyIn.snap (0.0f); f.revIn.snap (0.0f);
+    }
+    {
+        auto& f = fx[(size_t) fxCur];
+        f.delay.setTone (p ("dly_tone"));
+        f.delay.set (p ("dly_time"), p ("dly_fb"), p ("dly_mix"), p ("dly_ping") > 0.5f);
+        f.reverb.set (p ("rev_decay"), p ("rev_tone"), p ("rev_mix"));
+        f.input.set (1.0f);
+        f.dlyIn.set (dlyOn ? 1.0f : 0.0f); f.revIn.set (revOn ? 1.0f : 0.0f);   // bypass also lets the tail ring out
+        if (dlyOn) { f.dlyRun = true; f.dlyQuiet = 0; }
+        if (revOn) { f.revRun = true; f.revQuiet = 0; }
+    }
 
     // ---------- input, gate, voicer, compressor (base rate) ----------
     float inPeak = 0.0f;
@@ -385,7 +435,15 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
             float x = d[i];
             if (od1On) x = od1.process (x);
             if (od2On) x = od2.process (x);
-            if (ampOn) x = amp.process (x);
+            if (ampOn)
+            {
+                if (ampXfade > 0)
+                {
+                    const float t = (float) ampXfade / (float) ampXfadeLen; --ampXfade;
+                    x = (1.0f - t) * amps[(size_t) ampCur].process (x) + t * amps[(size_t) (ampCur ^ 1)].process (x);
+                }
+                else x = amps[(size_t) ampCur].process (x);
+            }
             d[i] = x;
         }
         os.processSamplesDown (block);
@@ -424,8 +482,37 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         if (fadeIn < fadeLen) { x *= (float) fadeIn / (float) fadeLen; ++fadeIn; }
         float a = x, b = x;
         if (choOn) chorus.process (a, b, a, b);
-        if (dlyOn) delay.process (a, b, a, b);
-        if (revOn) reverb.process (a, b, a, b);
+        {
+            // delay -> reverb in each slot; the dry signal passes once, slots add their wet parts
+            float wetL = 0.0f, wetR = 0.0f;
+            const int quietLen = (int) (0.4 * fs);
+            for (auto& f : fx)
+            {
+                if (! f.dlyRun && ! f.revRun) { f.input.next(); continue; }
+                const float in = f.input.next();
+                const float sl = a * in, sr = b * in;
+                float dl = 0.0f, dr = 0.0f;
+                if (f.dlyRun)
+                {
+                    const float g = f.dlyIn.next(), il = sl * g, ir = sr * g;
+                    float ol, orr; f.delay.process (il, ir, ol, orr);
+                    dl = ol - il; dr = orr - ir;
+                    if (g < 1.0e-4f && std::abs (dl) + std::abs (dr) < 1.0e-6f) { if (++f.dlyQuiet > quietLen) { f.dlyRun = false; f.delay.reset(); } }
+                    else f.dlyQuiet = 0;
+                }
+                float rl = 0.0f, rr = 0.0f;
+                if (f.revRun)
+                {
+                    const float g = f.revIn.next(), il = (sl + dl) * g, ir = (sr + dr) * g;
+                    float ol, orr; f.reverb.process (il, ir, ol, orr);
+                    rl = ol - il; rr = orr - ir;
+                    if (g < 1.0e-4f && std::abs (rl) + std::abs (rr) < 1.0e-6f) { if (++f.revQuiet > quietLen) { f.revRun = false; f.reverb.reset(); } }
+                    else f.revQuiet = 0;
+                }
+                wetL += dl + rl; wetR += dr + rr;
+            }
+            a += wetL; b += wetR;
+        }
         const float g = outGain.next() * muteGain.next();
         a *= g; b *= g;
         // safety limiter: transparent below -1.5 dBFS, never exceeds full scale
@@ -451,6 +538,7 @@ void ApolloAudioProcessor::setCurrentProgram (int index)
     const auto& ps = getFactoryPresets();
     if (! juce::isPositiveAndBelow (index, (int) ps.size())) return;
     currentProgram = index;
+    beginPatchChange();
     static const juce::StringArray keep { "in_gain", "out_gain", "in_chan", "quality", "transpose", "transpose_hq" };   // rig-level settings survive preset changes
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
@@ -471,6 +559,7 @@ void ApolloAudioProcessor::getStateInformation (juce::MemoryBlock& dest)
 void ApolloAudioProcessor::applyState (const juce::ValueTree& tree)
 {
     if (! tree.isValid() || ! tree.hasType (apvts.state.getType())) return;
+    beginPatchChange();
     apvts.replaceState (tree);
     currentProgram = (int) apvts.state.getProperty ("program", 0);
     const juce::String path = apvts.state.getProperty ("userIR", "").toString();
@@ -504,3 +593,460 @@ bool ApolloAudioProcessor::loadPresetFromFile (const juce::File& f)
 
 juce::AudioProcessorEditor* ApolloAudioProcessor::createEditor() { return new ApolloAudioProcessorEditor (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ApolloAudioProcessor(); }
+void PresetManager::refresh()
+    {
+        entries.clear();
+        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
+        for (int i = 0; i < (int) fp.size(); ++i) entries.push_back ({ fp[(size_t) i].name, true, i, {} });
+        auto files = dir().findChildFiles (juce::File::findFiles, false, "*.apollo");
+        files.sort();
+        for (auto& f : files) entries.push_back ({ f.getFileNameWithoutExtension(), false, -1, f });
+        if (current >= (int) entries.size()) current = -1;
+    }
+bool PresetManager::load (int i)
+    {
+        if (! juce::isPositiveAndBelow (i, (int) entries.size())) return false;
+        const auto& e = entries[(size_t) i];
+        bool ok = true;
+        if (e.factory) proc.setCurrentProgram (e.index); else ok = proc.loadPresetFromFile (e.file);
+        if (ok) { current = i; proc.soundLabel = {}; proc.changeCount++; }
+        return ok;
+    }
+int PresetManager::save (const juce::String& rawName)
+    {
+        const auto name = juce::File::createLegalFileName (rawName.trim());
+        if (name.isEmpty()) return -1;
+        const auto f = dir().getChildFile (name + ".apollo");
+        if (! proc.savePresetToFile (f)) return -1;
+        refresh();
+        for (int i = 0; i < (int) entries.size(); ++i) if (! entries[(size_t) i].factory && entries[(size_t) i].name == name) { current = i; proc.soundLabel = {}; proc.changeCount++; return i; }
+        return -1;
+    }
+
+//==============================================================================
+// Sounds
+//==============================================================================
+namespace
+{
+const juce::StringArray& rigLevelParams() { static const juce::StringArray k { "in_gain", "out_gain", "in_chan", "quality" }; return k; }
+}
+
+juce::var ApolloAudioProcessor::captureSound() const
+{
+    auto* o = new juce::DynamicObject();
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            if (! rigLevelParams().contains (rp->getParameterID()))
+                o->setProperty (rp->getParameterID(), rp->convertFrom0to1 (rp->getValue()));
+    if (userIR.existsAsFile()) o->setProperty ("_userIR", userIR.getFullPathName());
+    return juce::var (o);
+}
+
+void ApolloAudioProcessor::applySound (const juce::var& sound)
+{
+    auto* o = sound.getDynamicObject();
+    if (o == nullptr) return;
+    beginPatchChange();
+    if (const auto ir = o->getProperty ("_userIR").toString(); ir.isNotEmpty() && juce::File (ir).existsAsFile() && juce::File (ir) != userIR)
+    { const juce::ScopedLock sl (irLock); userIR = juce::File (ir); loadedCab.store (-2); apvts.state.setProperty ("userIR", ir, nullptr); }
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            const auto id = rp->getParameterID();
+            if (rigLevelParams().contains (id)) continue;
+            const float v = o->hasProperty (id) ? rp->convertTo0to1 ((float) o->getProperty (id)) : rp->getDefaultValue();
+            if (std::abs (v - rp->getValue()) > 1.0e-6f) rp->setValueNotifyingHost (v);
+        }
+    triggerAsyncUpdate();
+}
+
+juce::String ApolloAudioProcessor::presetDisplayName() const { return soundLabel.isNotEmpty() ? soundLabel : presets.displayName(); }
+
+//==============================================================================
+// Songs and transport
+//==============================================================================
+void ApolloAudioProcessor::loadSong (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) songs.songs.size())) return;
+    songIndex = index;
+    {
+        const juce::SpinLock::ScopedLockType sl (timelineLock);
+        pendingTimeline.build (songs.songs[(size_t) index]);
+        timelineDirty.store (true);
+    }
+    playing.store (false); queuedSection.store (-1);
+    seekTo.store (0.0); posBeats.store (0.0);
+    appliedSection = -1;
+    applySection (0);
+}
+
+void ApolloAudioProcessor::songEdited()
+{
+    if (currentSong() == nullptr) return;
+    const juce::SpinLock::ScopedLockType sl (timelineLock);
+    pendingTimeline.build (*currentSong());
+    timelineDirty.store (true);
+    changeCount++;
+}
+
+void ApolloAudioProcessor::play()
+{
+    if (currentSong() == nullptr) { if (songs.songs.empty()) return; loadSong (0); }
+    const double pending = seekTo.load(), pos = pending >= 0.0 ? pending : posBeats.load();
+    if (pos >= pendingTimeline.length() - 1.0e-6) { seekTo.store (0.0); applySection (0); }
+    playing.store (true); changeCount++;
+}
+
+void ApolloAudioProcessor::stop() { playing.store (false); changeCount++; }
+
+void ApolloAudioProcessor::jumpToSection (int index, bool queued)
+{
+    auto* s = currentSong();
+    if (s == nullptr || ! juce::isPositiveAndBelow (index, (int) s->sections.size())) return;
+    if (queued && playing.load()) { queuedSection.store (index); changeCount++; return; }
+    queuedSection.store (-1);
+    apollo::SongTimeline t; t.build (*s);
+    seekTo.store (t.start[index]);
+    applySection (index);
+}
+
+void ApolloAudioProcessor::applySection (int index)
+{
+    auto* s = currentSong();
+    if (s == nullptr || ! juce::isPositiveAndBelow (index, (int) s->sections.size())) return;
+    if (index != appliedSection)
+    {
+        appliedSection = index;
+        const auto& snd = s->sections[(size_t) index].sound;
+        if (snd.isObject()) { applySound (snd); soundLabel = s->name + " - " + s->sections[(size_t) index].name; presets.current = -1; }
+    }
+    changeCount++;
+}
+
+void ApolloAudioProcessor::captureSection (int index)
+{
+    if (! juce::isPositiveAndBelow (songIndex, (int) songs.songs.size())) return;
+    auto song = songs.songs[(size_t) songIndex];
+    if (! juce::isPositiveAndBelow (index, (int) song.sections.size())) return;
+    song.sections[(size_t) index].sound = captureSound();
+    songs.save (song);
+    changeCount++;
+}
+
+void ApolloAudioProcessor::runTransport (juce::MidiBuffer& midi, int n)
+{
+    if (timelineDirty.load())
+    {
+        const juce::SpinLock::ScopedTryLockType tl (timelineLock);
+        if (tl.isLocked()) { timeline = pendingTimeline; timelineDirty.store (false); }
+    }
+    double pos = posBeats.load();
+    if (const double s = seekTo.exchange (-1.0); s >= 0.0) { pos = s; audioSection = timeline.sectionAt (pos); }
+
+    const bool follow = followMidi.load();
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isMidiClock())       { lastClockSample = sampleCounter + meta.samplePosition; if (follow && extRunning) pos += 1.0 / 24.0; }
+        else if (m.isMidiStart())  { if (follow) { extRunning = true; pos = 0.0; playing.store (true); } }
+        else if (m.isMidiContinue()) { if (follow) { extRunning = true; playing.store (true); } }
+        else if (m.isMidiStop())   { if (follow) { extRunning = false; playing.store (false); } }
+        else if (m.isSongPositionPointer()) { if (follow) pos = m.getSongPositionPointerMidiBeat() / 4.0; }
+        else if (m.isProgramChange()) { midiProgram.store (m.getProgramChangeNumber()); triggerAsyncUpdate(); }
+        else if (m.isController() && m.getControllerNumber() == 16) { midiSong.store (m.getControllerValue()); triggerAsyncUpdate(); }
+    }
+    const bool ext = follow && (sampleCounter - lastClockSample) < (juce::int64) (0.5 * fs);
+    extClockActive.store (ext);
+
+    // inside a DAW, follow the host's song position
+    bool hostDriven = false;
+    if (follow && ! ext && wrapperType != wrapperType_Standalone)
+        if (auto* ph = getPlayHead())
+            if (auto info = ph->getPosition(); info && info->getIsPlaying() && info->getPpqPosition())
+            { pos = *info->getPpqPosition(); hostDriven = true; if (! playing.load()) playing.store (true); }
+
+    if (timeline.count > 0)
+    {
+        if (audioSection < 0) audioSection = timeline.sectionAt (pos);
+        const int cur = juce::jlimit (0, timeline.count - 1, audioSection);
+        if (playing.load() && ! ext && ! hostDriven) pos += (double) n / fs * timeline.bpm[cur] / 60.0;
+
+        const double end = timeline.start[cur + 1];
+        const bool externallyDriven = ext || hostDriven;
+        if (pos >= end)
+        {
+            const int q = queuedSection.exchange (-1);
+            if (q >= 0 && q < timeline.count && ! externallyDriven) { pos = timeline.start[q] + (pos - end); audioSection = q; }
+            else if (loopOn.load() && ! externallyDriven)       { pos -= end - timeline.start[cur]; audioSection = cur; }
+            else if (cur + 1 >= timeline.count)                  { pos = timeline.length(); playing.store (false); audioSection = cur; }
+            else                                                 audioSection = timeline.sectionAt (pos);
+        }
+        else if (externallyDriven || pos < timeline.start[cur]) audioSection = timeline.sectionAt (pos);
+
+        // switch the sound ~25 ms before the downbeat so the first note lands on the new patch
+        int target = audioSection;
+        const double look = 0.025 * timeline.bpm[juce::jlimit (0, timeline.count - 1, audioSection)] / 60.0;
+        if (playing.load() && pos + look >= timeline.start[audioSection + 1])
+        {
+            const int q = queuedSection.load();
+            if (q >= 0 && ! externallyDriven) target = q;
+            else if (loopOn.load() && ! externallyDriven) target = audioSection;
+            else if (audioSection + 1 < timeline.count) target = audioSection + 1;
+        }
+        if (target != sectionRequest.load()) { sectionRequest.store (target); triggerAsyncUpdate(); }
+    }
+    posBeats.store (pos);
+    sampleCounter += n;
+}
+
+//==============================================================================
+// iPad remote
+//==============================================================================
+void RemoteServer::handle (juce::StreamingSocket& s, std::shared_ptr<std::atomic<bool>> a)
+{
+    juce::String method, path, body;
+    if (! readRequest (s, method, path, body)) return;
+    if (method == "OPTIONS") { send (s, 200, "text/plain", "", 0); return; }
+
+    const auto route = path.upToFirstOccurrenceOf ("?", false, false);
+    if (! route.startsWith ("/api/"))
+    {
+        int size = 0; const char* data = nullptr; juce::String type = "text/html; charset=utf-8";
+        if (route == "/" || route == "/index.html") data = BinaryData::getNamedResource ("remote_html", size);
+        else if (route == "/icon.png") { data = BinaryData::getNamedResource ("knob_png", size); type = "image/png"; }
+        else if (route == "/bg.jpg") { data = BinaryData::getNamedResource ("background_jpg", size); type = "image/jpeg"; }
+        else if (route == "/title.png") { data = BinaryData::getNamedResource ("title_png", size); type = "image/png"; }
+        else if (route.startsWith ("/pedal/")) { data = BinaryData::getNamedResource (("tall_" + route.fromLastOccurrenceOf ("/", false, false) + "_png").toRawUTF8(), size); type = "image/png"; }
+        else if (route == "/font/display.ttf") { data = BinaryData::getNamedResource ("CinzelBold_ttf", size); type = "font/ttf"; }
+        else if (route == "/font/text.ttf") { data = BinaryData::getNamedResource ("InterMedium_ttf", size); type = "font/ttf"; }
+        else if (route == "/font/text-bold.ttf") { data = BinaryData::getNamedResource ("InterSemiBold_ttf", size); type = "font/ttf"; }
+        else if (route == "/manifest.json")
+        {
+            const juce::String m = R"({"name":"Apollo Trinity","short_name":"Trinity","display":"standalone","background_color":"#07080c","theme_color":"#07080c","start_url":"/","icons":[{"src":"/icon.png","sizes":"161x158","type":"image/png"}]})";
+            send (s, 200, "application/manifest+json", m.toRawUTF8(), m.getNumBytesAsUTF8()); return;
+        }
+        if (data == nullptr) { send (s, 404, "text/plain", "not found", 9); return; }
+        send (s, 200, type, data, (size_t) size); return;
+    }
+
+    auto shared = std::make_shared<Shared>();
+    const auto parsed = body.isNotEmpty() ? juce::JSON::parse (body) : juce::var();
+    auto* p = &proc;
+    juce::MessageManager::callAsync ([shared, a, p, method, path, parsed]
+    {
+        if (a->load()) shared->result = p->remoteRequest (method, path, parsed, shared->status);
+        else shared->status = 503;
+        shared->done.signal();
+    });
+    if (! shared->done.wait (2000)) { send (s, 503, "text/plain", "busy", 4); return; }
+    const auto json = juce::JSON::toString (shared->result, true);
+    send (s, shared->status, "application/json", json.toRawUTF8(), json.getNumBytesAsUTF8());
+}
+
+namespace
+{
+juce::var obj (std::initializer_list<std::pair<const char*, juce::var>> kv)
+{
+    auto* o = new juce::DynamicObject();
+    for (auto& [k, v] : kv) o->setProperty (k, v);
+    return juce::var (o);
+}
+juce::String queryParam (const juce::String& path, const juce::String& key)
+{
+    for (auto& part : juce::StringArray::fromTokens (path.fromFirstOccurrenceOf ("?", false, false), "&", ""))
+        if (part.upToFirstOccurrenceOf ("=", false, false) == key)
+            return juce::URL::removeEscapeChars (part.fromFirstOccurrenceOf ("=", false, false).replaceCharacter ('+', ' '));
+    return {};
+}
+juce::var songSummary (const apollo::Song& s, bool withSound)
+{
+    auto v = s.toVar();
+    if (! withSound)
+        if (auto* arr = v.getProperty ("sections", {}).getArray())
+            for (auto& sec : *arr)
+                if (auto* o = sec.getDynamicObject()) { o->setProperty ("hasSound", o->getProperty ("sound").isObject()); o->removeProperty ("sound"); }
+    return v;
+}
+}
+
+juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status)
+{
+    const auto route = path.upToFirstOccurrenceOf ("?", false, false);
+    status = 200;
+    auto ok = [] { return obj ({ { "ok", true } }); };
+
+    if (route == "/api/state")
+    {
+        auto* params = new juce::DynamicObject();
+        for (auto* prm : getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+                params->setProperty (rp->getParameterID(), rp->convertFrom0to1 (rp->getValue()));
+        const auto* song = currentSong();
+        const double pos = posBeats.load();
+        int bar = 0; double beatInBar = 0.0, secStart = 0.0, secLen = 0.0;
+        if (song != nullptr && appliedSection >= 0)
+        {
+            apollo::SongTimeline t; t.build (*song);
+            const int sec = juce::jlimit (0, t.count - 1, t.sectionAt (pos));
+            const int meter = song->sectionMeter (sec);
+            secStart = t.start[sec]; secLen = t.start[sec + 1] - t.start[sec];
+            bar = (int) ((pos - secStart) / meter) + 1; beatInBar = std::fmod (pos - secStart, (double) meter);
+        }
+        return obj ({ { "rev", changeCount.load() },
+                      { "preset", presetDisplayName() }, { "presetIndex", presets.current },
+                      { "song", song != nullptr ? juce::var (song->name) : juce::var() }, { "songIndex", songIndex },
+                      { "section", appliedSection }, { "queued", queuedSection.load() },
+                      { "playing", playing.load() }, { "loop", loopOn.load() }, { "follow", followMidi.load() }, { "ext", extClockActive.load() },
+                      { "pos", pos }, { "bar", bar }, { "beat", beatInBar }, { "sectionStart", secStart }, { "sectionLength", secLen },
+                      { "meterIn", meterIn.load() }, { "meterOut", meterOut.load() },
+                      { "params", juce::var (params) } });
+    }
+    if (route == "/api/info")
+    {
+        juce::Array<juce::var> list;
+        for (auto* prm : getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            {
+                const auto& r = rp->getNormalisableRange();
+                juce::String type = "float"; juce::Array<juce::var> choices;
+                if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (rp)) { type = "choice"; for (auto& x : c->choices) choices.add (x); }
+                else if (dynamic_cast<juce::AudioParameterBool*> (rp) != nullptr) type = "bool";
+                list.add (obj ({ { "id", rp->getParameterID() }, { "name", rp->getName (40) }, { "type", type },
+                                 { "min", r.start }, { "max", r.end }, { "step", r.interval }, { "skew", r.skew },
+                                 { "def", rp->convertFrom0to1 (rp->getDefaultValue()) }, { "unit", rp->getLabel() }, { "choices", choices } }));
+            }
+        juce::Array<juce::var> addr; for (auto& x : RemoteServer::addresses (getRemotePort())) addr.add (x);
+        return obj ({ { "params", list }, { "version", juce::String (JucePlugin_VersionString) }, { "addresses", addr } });
+    }
+    if (route == "/api/format")
+    {
+        if (auto* rp = apvts.getParameter (body.getProperty ("id", "").toString()))
+            return obj ({ { "text", rp->getText (rp->convertTo0to1 ((float) body.getProperty ("value", 0.0f)), 32) } });
+        status = 400; return {};
+    }
+    if (route == "/api/param" && method == "POST")
+    {
+        if (auto* rp = apvts.getParameter (body.getProperty ("id", "").toString()))
+        {
+            const float v = rp->convertTo0to1 ((float) body.getProperty ("value", 0.0f));
+            rp->beginChangeGesture(); rp->setValueNotifyingHost (v); rp->endChangeGesture();
+            return obj ({ { "ok", true }, { "text", rp->getCurrentValueAsText() } });
+        }
+        status = 400; return {};
+    }
+    if (route == "/api/presets")
+    {
+        presets.refresh();
+        juce::Array<juce::var> list;
+        for (int i = 0; i < (int) presets.entries.size(); ++i)
+            list.add (obj ({ { "name", presets.entries[(size_t) i].name }, { "factory", presets.entries[(size_t) i].factory }, { "fav", presets.isFavourite (i) } }));
+        return obj ({ { "presets", list }, { "current", presets.current } });
+    }
+    if (route == "/api/preset" && method == "POST")
+    {
+        const auto action = body.getProperty ("action", "load").toString();
+        const int index = body.hasProperty ("index") ? (int) body.getProperty ("index", -1) : presets.find (body.getProperty ("name", "").toString());
+        bool done = false;
+        if (action == "load")        done = presets.load (index);
+        else if (action == "save")   done = presets.save (body.getProperty ("name", "").toString()) >= 0;
+        else if (action == "delete") done = presets.remove (index);
+        else if (action == "rename") done = presets.rename (index, body.getProperty ("name", "").toString());
+        else if (action == "fav")    { presets.toggleFavourite (index); done = true; }
+        changeCount++;
+        return obj ({ { "ok", done } });
+    }
+    if (route == "/api/songs")
+    {
+        juce::Array<juce::var> list; for (auto& s : songs.songs) list.add (songSummary (s, false));
+        return obj ({ { "songs", list }, { "current", songIndex } });
+    }
+    if (route == "/api/song")
+    {
+        if (method == "GET")
+        {
+            const int i = songs.indexOf (queryParam (path, "name"));
+            if (i < 0) { status = 404; return {}; }
+            return songSummary (songs.songs[(size_t) i], true);
+        }
+        const auto action = body.getProperty ("action", "save").toString();
+        if (action == "save")
+        {
+            auto song = apollo::Song::fromVar (body.getProperty ("song", {}));
+            const auto prev = body.getProperty ("previousName", "").toString();
+            if (prev != song.name && songs.indexOf (song.name) >= 0) { status = 400; return obj ({ { "error", "A song with that name already exists" } }); }
+            // keep stored sounds for sections the page sent without one
+            if (const int old = songs.indexOf (prev.isNotEmpty() ? prev : song.name); old >= 0)
+                for (size_t k = 0; k < song.sections.size(); ++k)
+                    if (! song.sections[k].sound.isObject())
+                    {
+                        const auto key = body.getProperty ("song", {}).getProperty ("sections", {})[(int) k].getProperty ("from", -1);
+                        const int from = key.isVoid() ? -1 : (int) key;
+                        const auto& os = songs.songs[(size_t) old].sections;
+                        if (juce::isPositiveAndBelow (from, (int) os.size())) song.sections[k].sound = os[(size_t) from].sound;
+                    }
+            const bool wasCurrent = currentSong() != nullptr && currentSong()->name == (prev.isNotEmpty() ? prev : song.name);
+            songs.save (song, prev);
+            if (wasCurrent) { songIndex = songs.indexOf (song.name); songEdited(); }
+            changeCount++;
+            return obj ({ { "ok", true } });
+        }
+        if (action == "delete")
+        {
+            const auto name = body.getProperty ("name", "").toString();
+            const bool wasCurrent = currentSong() != nullptr && currentSong()->name == name;
+            songs.remove (name);
+            if (wasCurrent) { songIndex = -1; appliedSection = -1; playing.store (false); }
+            else if (currentSong() != nullptr) songIndex = songs.indexOf (currentSong()->name);
+            changeCount++;
+            return ok();
+        }
+        if (action == "load") { loadSong ((int) body.getProperty ("index", -1)); return ok(); }
+        if (action == "order")
+        {
+            const auto cur = currentSong() != nullptr ? currentSong()->name : juce::String();
+            juce::StringArray names; if (auto* arr = body.getProperty ("names", {}).getArray()) for (auto& x : *arr) names.add (x.toString());
+            songs.setOrder (names);
+            if (cur.isNotEmpty()) songIndex = songs.indexOf (cur);
+            changeCount++;
+            return ok();
+        }
+    }
+    if (route == "/api/transport" && method == "POST")
+    {
+        const auto action = body.getProperty ("action", "").toString();
+        auto* song = currentSong();
+        if (action == "play") play();
+        else if (action == "stop") stop();
+        else if (action == "toggle") { if (playing.load()) stop(); else play(); }
+        else if (action == "restart") { if (song != nullptr) { jumpToSection (0, false); play(); } }
+        else if (action == "loop") setLoop ((bool) body.getProperty ("on", ! loopOn.load()));
+        else if (action == "follow") { followMidi.store ((bool) body.getProperty ("on", ! followMidi.load())); changeCount++; }
+        else if (action == "jump") jumpToSection ((int) body.getProperty ("section", 0), (bool) body.getProperty ("queued", false));
+        else if (action == "cancelQueue") { queuedSection.store (-1); changeCount++; }
+        else if (action == "next" || action == "prev")
+        {
+            if (song != nullptr)
+            {
+                const int n = (int) song->sections.size();
+                const int to = juce::jlimit (0, n - 1, juce::jmax (0, appliedSection) + (action == "next" ? 1 : -1));
+                jumpToSection (to, (bool) body.getProperty ("queued", false));
+            }
+        }
+        else { status = 400; return {}; }
+        return ok();
+    }
+    if (route == "/api/section" && method == "POST")
+    {
+        const auto action = body.getProperty ("action", "capture").toString();
+        if (action == "capture") { captureSection ((int) body.getProperty ("section", -1)); return ok(); }
+        if (action == "recall")
+        {
+            if (auto* song = currentSong())
+                if (const int i = (int) body.getProperty ("section", -1); juce::isPositiveAndBelow (i, (int) song->sections.size()))
+                    applySound (song->sections[(size_t) i].sound);
+            changeCount++; return ok();
+        }
+    }
+    status = 404;
+    return obj ({ { "error", "unknown endpoint" } });
+}
