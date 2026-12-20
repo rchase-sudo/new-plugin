@@ -31,7 +31,12 @@ juce_add_plugin(ApolloTrinity
 juce_add_binary_data(ApolloData SOURCES
     Resources/cab_recto_412.wav
     Resources/cab_blues_112.wav
-    Resources/cab_brit_412.wav)
+    Resources/cab_brit_412.wav
+    Resources/fonts/Inter-Light.ttf
+    Resources/fonts/Inter-Regular.ttf
+    Resources/fonts/Inter-Medium.ttf
+    Resources/fonts/Inter-SemiBold.ttf
+    Resources/fonts/Inter-Bold.ttf)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 

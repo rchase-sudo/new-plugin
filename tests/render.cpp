@@ -25,7 +25,7 @@ int main (int argc, char** argv)
         auto* e = dynamic_cast<ApolloAudioProcessorEditor*> (ed.get());
         auto shot = [&] (const juce::String& name)
         {
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (450);
             auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
             juce::FileOutputStream os (dir.getChildFile (name + ".png")); os.setPosition (0); os.truncate();
             juce::PNGImageFormat().writeImageToStream (img, os);

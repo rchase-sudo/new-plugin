@@ -14,6 +14,13 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 | Multi Voicer | Two harmony voices, -24 to +24 semitones each. Tracks best on single notes and simple intervals |
 | Cabinet | Three built-in cabs plus **Load IR** for your own impulse responses (WAV/AIFF) |
 
+## Using it
+
+- **Signal chain bar** (bottom): click a block to open its page; click its light to bypass it. Click GATE to open settings.
+- **Knobs**: drag up/down, double-click to reset. Hover to see the value.
+- **EQ**: drag the points on the curve or use the faders.
+- **Settings** (gear, top right): guitar input channel, oversampling, noise gate.
+
 ## Install
 
 1. Unzip.
@@ -41,4 +48,4 @@ Offline DSP tests: configure with `-DAPOLLO_BUILD_TESTS=ON`, then see `tools/cha
 
 ## Licensing notes
 
-Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
+Interface font: Inter (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
