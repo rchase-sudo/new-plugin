@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ApolloTrinity VERSION 0.5.0 LANGUAGES C CXX)
+project(ApolloTrinity VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,24 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/fonts/Inter-Bold.ttf
     Resources/fonts/Cinzel-Regular.ttf
     Resources/fonts/Cinzel-Bold.ttf
-    Resources/fonts/GreatVibes-Regular.ttf)
+    Resources/fonts/GreatVibes-Regular.ttf
+    Resources/ui/background.jpg
+    Resources/ui/title.png
+    Resources/ui/amp_cathedral.png
+    Resources/ui/amp_riot.png
+    Resources/ui/amp_soloist.png
+    Resources/ui/cab.png
+    Resources/ui/knob.png
+    Resources/ui/mic_dynamic.png
+    Resources/ui/mic_ribbon.png
+    Resources/ui/mic_condenser.png
+    Resources/ui/pedal_green.png
+    Resources/ui/pedal_blue.png
+    Resources/ui/pedal_red.png
+    Resources/ui/pedal_gold.png
+    Resources/ui/pedal_blue2.png
+    Resources/ui/pedal_orange.png
+    Resources/ui/pedal_purple.png)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 

@@ -79,6 +79,19 @@ struct Textures
 };
 const Textures& tex() { static const Textures t; return t; }
 
+/** Artwork baked into the plugin (Resources/ui). */
+const juce::Image& asset (const char* resourceName)
+{
+    static std::map<juce::String, juce::Image> cache;
+    auto& img = cache[resourceName];
+    if (! img.isValid())
+    {
+        int size = 0;
+        if (auto* d = BinaryData::getNamedResource (resourceName, size)) img = juce::ImageCache::getFromMemory (d, size);
+    }
+    return img;
+}
+
 void texture (Graphics& g, const juce::Image& img, Rectangle<float> r, float radius, float opacity)
 {
     Graphics::ScopedSaveState ss (g);
@@ -310,81 +323,15 @@ juce::Image renderBackdrop (int w, int h)
 {
     juce::Image img (juce::Image::RGB, w, h, true);
     Graphics g (img);
-    const float W_ = (float) w, H_ = (float) h, cx = W_ * 0.5f;
-    g.setGradientFill (ColourGradient (Colour (0xff0c1430), 0.0f, 0.0f, Colour (0xff04050b), 0.0f, H_, false));
-    g.fillAll();
-    g.setGradientFill (ColourGradient (Colour (0xff23407e).withAlpha (0.55f), cx, H_ * 0.12f, Colours::transparentBlack, cx + W_ * 0.5f, H_ * 0.12f, true));
-    g.fillRect (0.0f, 0.0f, W_, H_);
-
-    // vaulted ribs and arcades
-    for (int i = 0; i < 7; ++i)
-    {
-        const float t = (float) i / 6.0f, aw = W_ * (0.18f + 0.11f * t), ax = cx - aw * 0.5f, top = 10.0f + 26.0f * (1.0f - t);
-        const Path a = lancet ({ ax, top, aw, H_ });
-        g.setColour (Colour (0xff1a2747).withAlpha (0.55f - 0.05f * (float) i));
-        g.strokePath (a, juce::PathStrokeType (3.0f + 2.0f * t));
-        g.setColour (Colour (0xff6f9bff).withAlpha (0.06f)); g.strokePath (a, juce::PathStrokeType (1.0f));
-    }
-    for (int side = 0; side < 2; ++side)
-        for (int i = 0; i < 4; ++i)
-        {
-            const float aw = 120.0f, ax = side ? W_ - 330.0f + (float) i * 64.0f : 210.0f - (float) i * 64.0f;
-            const Path a = lancet ({ ax - aw * 0.5f, 60.0f + (float) i * 14.0f, aw, H_ });
-            g.setColour (Colour (0xff141e38).withAlpha (0.7f)); g.strokePath (a, juce::PathStrokeType (5.0f));
-            g.setColour (Colour (0xff6f9bff).withAlpha (0.05f)); g.strokePath (a, juce::PathStrokeType (1.0f));
-        }
-
-    // stained glass
-    stainedWindow (g, { 342.0f, 66.0f, 58.0f, 150.0f }, 11, 1.0f);
-    stainedWindow (g, { 880.0f, 66.0f, 58.0f, 150.0f }, 12, 1.0f);
-    stainedWindow (g, { 236.0f, 110.0f, 40.0f, 110.0f }, 13, 0.7f);
-    stainedWindow (g, { 1004.0f, 110.0f, 40.0f, 110.0f }, 14, 0.7f);
-    stainedWindow (g, { cx - 34.0f, 6.0f, 68.0f, 70.0f }, 15, 0.45f);
-
-    // gilded pillars at the edges
-    auto pillar = [&] (float x, float pw, bool flip)
-    {
-        g.setGradientFill (ColourGradient (Colour (0xff2b2414), flip ? x + pw : x, 0.0f, Colour (0xff0a0806), flip ? x : x + pw, 0.0f, false));
-        g.fillRect (x, 70.0f, pw, H_ - 70.0f);
-        for (float fx = x + 5.0f; fx < x + pw - 3.0f; fx += 8.0f)
-        {
-            g.setColour (Colours::black.withAlpha (0.4f)); g.fillRect (fx, 70.0f, 2.0f, H_ - 70.0f);
-            g.setColour (goldMid.withAlpha (0.10f)); g.fillRect (fx + 2.0f, 70.0f, 1.0f, H_ - 70.0f);
-        }
-        const Rectangle<float> cap (x - 14.0f, 40.0f, pw + 28.0f, 40.0f);
-        g.setGradientFill (ColourGradient (Colour (0xff8a6a2a), 0.0f, cap.getY(), Colour (0xff2a1f0c), 0.0f, cap.getBottom(), false));
-        g.fillRect (cap);
-        filigree (g, cap, Colour (0xfff2cf7a), 900 + (int) x, 0.6f, 0.8f);
-        glow (g, { x + pw * 0.5f, 120.0f }, 70.0f, Colour (0xffffb24a), 0.18f);
-        for (int k = 0; k < 3; ++k) candle (g, { x + pw * 0.5f + ((float) k - 1.0f) * 14.0f, 36.0f - (k == 1 ? 6.0f : 0.0f) }, 1.0f);
-        g.setGradientFill (ColourGradient (Colours::transparentBlack, 0.0f, H_ * 0.45f, Colours::black.withAlpha (0.75f), 0.0f, H_, false));
-        g.fillRect (x - 16.0f, 0.0f, pw + 32.0f, H_);
-    };
-    pillar (14.0f, 52.0f, false); pillar (W_ - 66.0f, 52.0f, true);
-    for (float x : { 300.0f, 980.0f }) for (int k = 0; k < 5; ++k) candle (g, { x + (float) k * 9.0f - 18.0f, 232.0f - (float) (k % 2) * 4.0f }, 0.8f);
-
-    // stage beams
-    for (int side = 0; side < 2; ++side)
-    {
-        const float sx = side ? W_ * 0.79f : W_ * 0.21f, tx = side ? W_ * 0.64f : W_ * 0.36f;
-        Path beam; beam.startNewSubPath (sx - 14.0f, -10.0f); beam.lineTo (sx + 14.0f, -10.0f); beam.lineTo (tx + 150.0f, H_ * 0.75f); beam.lineTo (tx - 150.0f, H_ * 0.75f); beam.closeSubPath();
-        g.setGradientFill (ColourGradient (Colour (0xff9cc4ff).withAlpha (0.22f), sx, 0.0f, Colour (0xff7fb0ff).withAlpha (0.0f), tx, H_ * 0.7f, false));
-        g.fillPath (beam);
-        glow (g, { sx, 2.0f }, 80.0f, Colour (0xffd4e4ff), 0.5f);
-    }
-    // haze, embers, vignette, grain
-    g.setGradientFill (ColourGradient (Colour (0xff3a5fb0).withAlpha (0.16f), cx, H_ * 0.48f, Colours::transparentBlack, cx + W_ * 0.6f, H_ * 0.48f, true));
-    g.fillRect (0.0f, 0.0f, W_, H_);
-    juce::Random r (7);
-    for (int i = 0; i < 80; ++i)
-    {
-        const float x = r.nextFloat() * W_, y = H_ * (0.2f + r.nextFloat() * 0.55f), rad = 1.5f + r.nextFloat() * 6.0f;
-        glow (g, { x, y }, rad * 2.2f, r.nextInt (3) == 0 ? Colour (0xff7fb0ff) : Colour (0xffffc46a), 0.05f + r.nextFloat() * 0.12f);
-    }
-    g.setGradientFill (ColourGradient (Colours::transparentBlack, cx, H_ * 0.42f, Colours::black.withAlpha (0.6f), 0.0f, H_ * 0.42f - cx, true));
-    g.fillRect (0.0f, 0.0f, W_, H_);
-    g.setTiledImageFill (tex().grain, 0, 0, 0.12f);
-    g.fillRect (0.0f, 0.0f, W_, H_);
+    const auto& bg = asset ("background_jpg");
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    if (bg.isValid()) g.drawImage (bg, Rectangle<float> (0.0f, 0.0f, (float) w, (float) h), juce::RectanglePlacement::fillDestination);
+    else g.fillAll (bg.isValid() ? Colours::black : Colour (0xff0a1022));
+    // keep the header readable and the edges quiet
+    g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.55f), 0.0f, 0.0f, Colours::transparentBlack, 0.0f, 150.0f, false));
+    g.fillRect (0, 0, w, 150);
+    g.setGradientFill (ColourGradient (Colours::transparentBlack, (float) w * 0.5f, (float) h * 0.45f, Colours::black.withAlpha (0.45f), 0.0f, (float) h * 0.45f - (float) w * 0.5f, true));
+    g.fillRect (0, 0, w, h);
     return img;
 }
 
@@ -516,6 +463,20 @@ void Look::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
     const juce::String style = s.getProperties().getWithDefault ("style", "pedal").toString();
     const Colour ink = s.findColour (juce::Slider::trackColourId);
     const bool amp = style.startsWith ("amp");
+    if (style == "img")
+    {
+        const auto& im = asset ("knob_png");
+        const float d = juce::jmin (area.getWidth(), area.getHeight());
+        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.6f), c.x, c.y + d * 0.2f, Colours::transparentBlack, c.x, c.y + d * 0.75f, true));
+        g.fillEllipse (c.x - d * 0.62f, c.y - d * 0.45f, d * 1.24f, d * 1.24f);
+        if (im.isValid())
+        {
+            g.setImageResamplingQuality (Graphics::highResamplingQuality);
+            g.drawImageTransformed (im, juce::AffineTransform::translation (-(float) im.getWidth() * 0.5f, -(float) im.getHeight() * 0.5f)
+                                          .scaled (d / (float) im.getWidth(), d / (float) im.getHeight()).rotated (angle).translated (c.x, c.y));
+        }
+        return;
+    }
 
     float kr = R * 0.84f;
     if (amp)
@@ -795,7 +756,7 @@ void Knob::setStyle (const juce::String& style, Colour ink)
     slider.getProperties().set ("style", style);
     slider.setColour (juce::Slider::trackColourId, ink);
     label.setColour (juce::Label::textColourId, ink);
-    label.setFont (font (style == "ampk" ? 8.6f : (style.startsWith ("amp") ? 10.5f : 9.5f), W::SemiBold, 0.1f));
+    label.setFont (font (style == "img" ? 7.8f : (style == "ampk" ? 8.6f : (style.startsWith ("amp") ? 10.5f : 9.5f)), W::SemiBold, 0.1f));
     repaint();
 }
 void Knob::attach (APVTS& s, const juce::String& id)
@@ -815,7 +776,8 @@ void Knob::refresh()
 void Knob::resized()
 {
     auto r = getLocalBounds();
-    if (caption.isNotEmpty()) label.setBounds (r.removeFromBottom (16));
+    const bool small = slider.getProperties()["style"].toString() == "img";
+    if (caption.isNotEmpty()) label.setBounds (r.removeFromBottom (small ? 11 : 16));
     slider.setBounds (r);
 }
 
@@ -848,8 +810,8 @@ public:
         static const char* const caps[6] { "Gain", "Bass", "Middle", "Treble", "Presence", "Master" };
         for (int k = 0; k < 6; ++k)
         {
-            auto* kn = knobs.add (new Knob (s, juce::String (ampPrefix[amp]) + "_" + suffix[k], caps[k], "ampk"));
-            kn->setStyle ("ampk", Colour (0xff1c160b));
+            auto* kn = knobs.add (new Knob (s, juce::String (ampPrefix[amp]) + "_" + suffix[k], caps[k], "img"));
+            kn->setStyle ("img", Colour (0xff1c160b));
             addAndMakeVisible (kn);
         }
         lamp.getProperties().set ("style", "lamp");
@@ -861,156 +823,37 @@ public:
     }
     void setSelected (bool s) { if (s != selected) { selected = s; lamp.setVisible (s); repaint(); } }
     int ampIndex() const noexcept { return amp; }
+    /** Height for a given width, keeping the artwork's proportions. */
+    int heightFor (int w) const { const auto& im = image(); return im.isValid() ? juce::roundToInt ((float) w * (float) im.getHeight() / (float) im.getWidth()) : w * 42 / 100; }
 
     void paint (Graphics& g) override
     {
-        const float k = (float) getWidth() / 394.0f, W_ = (float) getWidth();
-        const float crest = 38.0f * k;
-        const auto b = Rectangle<float> (4.0f * k, crest, W_ - 8.0f * k, (float) getHeight() - crest - 2.0f * k);
-
-        // corner handle mounts
-        for (int side = 0; side < 2; ++side)
-        {
-            const Rectangle<float> bar (side ? W_ - 130.0f * k : 34.0f * k, crest - 11.0f * k, 96.0f * k, 13.0f * k);
-            g.setGradientFill (ColourGradient (Colour (0xff2e2b27), 0.0f, bar.getY(), Colour (0xff0b0a09), 0.0f, bar.getBottom(), false));
-            g.fillRoundedRectangle (bar, 4.0f * k);
-            g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (bar, 4.0f * k, 0.8f);
-            for (float ex : { bar.getX(), bar.getRight() - 9.0f * k })
-            { const Rectangle<float> cap (ex, bar.getY() + 2.0f * k, 9.0f * k, 11.0f * k); g.setGradientFill (goldGrad (cap)); g.fillRoundedRectangle (cap, 2.0f * k); }
-        }
-        if (amp == 0)       // chrome strap handle
-        {
-            const Rectangle<float> strap (W_ * 0.5f - 80.0f * k, crest - 14.0f * k, 160.0f * k, 15.0f * k);
-            g.setGradientFill (ColourGradient (Colour (0xff1d1b19), 0.0f, strap.getY(), Colour (0xff050505), 0.0f, strap.getBottom(), false));
-            g.fillRoundedRectangle (strap.reduced (14.0f * k, 0.0f), 5.0f * k);
-            for (float ex : { strap.getX(), strap.getRight() - 20.0f * k })
-            { const Rectangle<float> cap (ex, strap.getY() + 3.0f * k, 20.0f * k, 12.0f * k); g.setGradientFill (chrome (cap)); g.fillRoundedRectangle (cap, 3.0f * k); }
-        }
-
-        // shell
-        shadow (g, b, 6.0f * k, (int) (18 * k), (int) (6 * k), 0.75f);
-        g.setGradientFill (ColourGradient (Colour (0xff1f1d1b), 0.0f, b.getY(), Colour (0xff070707), 0.0f, b.getBottom(), false));
-        g.fillRoundedRectangle (b, 6.0f * k);
-        texture (g, tex().grain, b, 6.0f * k, 1.0f);
-        filigree (g, b.reduced (3.0f * k), goldMid, 700 + amp, 0.22f, k);
-        g.setGradientFill (goldGrad (b)); g.drawRoundedRectangle (b.reduced (1.5f * k), 6.0f * k, 3.0f * k);
-        g.setColour (Colours::black.withAlpha (0.7f)); g.drawRoundedRectangle (b.reduced (4.5f * k), 5.0f * k, 1.0f);
-
-        // crests
-        if (amp == 2) cathedralCrest (g, { W_ * 0.5f, crest + 8.0f * k }, k);
-        if (amp == 1) soloistCrest (g, { W_ * 0.5f, crest + 2.0f * k }, k);
-
-        // front panel
-        const auto f = front.toFloat();
-        if (amp == 0) g.setGradientFill (ColourGradient (Colour (0xff35363b), f.getX(), f.getY(), Colour (0xff111215), f.getRight(), f.getBottom(), false));
-        else          g.setGradientFill (ColourGradient (Colour (0xff171615), f.getX(), f.getY(), Colour (0xff060606), f.getRight(), f.getBottom(), false));
-        g.fillRoundedRectangle (f, 3.0f * k);
-        texture (g, tex().grain, f, 3.0f * k, amp == 0 ? 1.0f : 0.6f);
-        filigree (g, f, amp == 0 ? Colour (0xffb9bec7) : Colour (0xffe8c470), 720 + amp, amp == 0 ? 0.22f : 0.5f, k);
-        g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.55f), f.getCentreX(), f.getCentreY(), Colours::transparentBlack, f.getX(), f.getCentreY(), true));
-        g.fillRect (f.reduced (f.getWidth() * 0.2f, 0.0f));
-        g.setGradientFill (goldGrad (f)); g.drawRoundedRectangle (f, 3.0f * k, 1.3f * k);
-
-        const auto c = f.getCentre();
-        if (amp == 2)
-        {
-            const auto nr = f.withSizeKeepingCentre (f.getWidth(), 40.0f * k);
-            g.setFont (display (31.0f * k, false, 0.1f));
-            glowText (g, skins[amp].name, nr, juce::Justification::centred, skins[amp].accent, 2.0f * k);
-            g.setColour (Colours::black.withAlpha (0.75f)); g.drawText (skins[amp].name, nr.translated (0.0f, 2.0f * k), juce::Justification::centred);
-            g.setGradientFill (goldGrad (nr.reduced (0.0f, 8.0f * k))); g.drawText (skins[amp].name, nr, juce::Justification::centred);
-            const float tw = juce::GlyphArrangement::getStringWidth (display (31.0f * k, false, 0.1f), skins[amp].name);
-            for (float d : { -1.0f, 1.0f })
-            {
-                Path sw; const PointF s0 (c.x + d * (tw * 0.5f + 6.0f * k), c.y + 9.0f * k);
-                sw.startNewSubPath (s0);
-                sw.cubicTo (s0.x + d * 20.0f * k, s0.y + 8.0f * k, s0.x + d * 40.0f * k, s0.y - 10.0f * k, s0.x + d * 52.0f * k, s0.y - 2.0f * k);
-                g.setColour (goldMid.withAlpha (0.85f)); g.strokePath (sw, juce::PathStrokeType (1.3f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
-        }
-        else if (amp == 0)
-        {
-            for (float d : { -1.0f, 1.0f })        // chrome wings
-                for (int i = 0; i < 5; ++i)
-                {
-                    const float len = (78.0f - (float) i * 11.0f) * k, y0 = c.y - 8.0f * k + (float) i * 4.2f * k;
-                    const float x0 = c.x + d * 54.0f * k;
-                    Path fth; fth.startNewSubPath (x0, y0 - 2.4f * k);
-                    fth.lineTo (x0 + d * len, y0 - 6.0f * k - (float) (4 - i) * 1.2f * k);
-                    fth.lineTo (x0 + d * len * 0.92f, y0 + 1.0f * k);
-                    fth.lineTo (x0, y0 + 2.4f * k); fth.closeSubPath();
-                    g.setColour (Colours::black.withAlpha (0.6f)); g.fillPath (fth, juce::AffineTransform::translation (0.0f, 1.5f * k));
-                    g.setGradientFill (chrome ({ x0 - len, y0 - 10.0f * k, len * 2.0f, 14.0f * k })); g.fillPath (fth);
-                }
-            const auto nr = f.withSizeKeepingCentre (f.getWidth(), 50.0f * k);
-            Graphics::ScopedSaveState ss (g);
-            g.addTransform (juce::AffineTransform::translation (-c.x, -c.y).sheared (-0.22f, 0.0f).translated (c.x, c.y));
-            g.setFont (font (44.0f * k, W::Bold, 0.02f));
-            g.setColour (Colours::black.withAlpha (0.85f));
-            for (float dx : { -1.5f, 1.5f }) for (float dy : { -1.5f, 1.5f }) g.drawText (skins[amp].name, nr.translated (dx * k, dy * k + 1.0f * k), juce::Justification::centred);
-            g.setGradientFill (chrome (nr.reduced (0.0f, 9.0f * k))); g.drawText (skins[amp].name, nr, juce::Justification::centred);
-        }
-        else
-        {
-            const auto nr = f.withSizeKeepingCentre (f.getWidth(), 60.0f * k).translated (0.0f, -3.0f * k);
-            g.setFont (script (52.0f * k));
-            glowText (g, skins[amp].name, nr, juce::Justification::centred, skins[amp].accent, 1.8f * k);
-            g.setColour (Colours::black.withAlpha (0.75f)); g.drawText (skins[amp].name, nr.translated (0.0f, 2.0f * k), juce::Justification::centred);
-            g.setGradientFill (goldGrad (nr.reduced (0.0f, 12.0f * k))); g.drawText (skins[amp].name, nr, juce::Justification::centred);
-            Path sw; sw.startNewSubPath (c.x - 92.0f * k, c.y + 16.0f * k);
-            sw.cubicTo (c.x - 40.0f * k, c.y + 24.0f * k, c.x + 40.0f * k, c.y + 6.0f * k, c.x + 96.0f * k, c.y + 14.0f * k);
-            g.setColour (goldMid.withAlpha (0.8f)); g.strokePath (sw, juce::PathStrokeType (1.2f * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-        // control strip
-        const auto p = strip.toFloat();
-        ColourGradient cream (Colour (0xfff3e6bd), 0.0f, p.getY(), Colour (0xffb29453), 0.0f, p.getBottom(), false);
-        cream.addColour (0.45, Colour (0xffe0c98f));
-        g.setGradientFill (cream); g.fillRoundedRectangle (p, 3.0f * k);
-        texture (g, tex().brushed, p, 3.0f * k, 0.35f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.45f), 0.0f, p.getY(), Colours::black.withAlpha (0.45f), 0.0f, p.getBottom(), false));
-        g.drawRoundedRectangle (p.reduced (0.5f), 3.0f * k, 1.0f);
-        g.setColour (Colours::black.withAlpha (0.7f)); g.drawRoundedRectangle (p.expanded (1.0f), 3.5f * k, 1.0f);
-        if (! selected) drawLamp (g, lampRect.toFloat(), skins[amp].lamp, false);
-        const PointF sw (p.getX() + 21.0f * k, p.getBottom() - 12.0f * k);     // little toggle under the lamp
-        g.setGradientFill (chrome ({ sw.x - 4.0f * k, sw.y - 4.0f * k, 8.0f * k, 8.0f * k })); g.fillEllipse (sw.x - 4.0f * k, sw.y - 4.0f * k, 8.0f * k, 8.0f * k);
-        g.setColour (Colour (0xff111111)); g.fillEllipse (sw.x - 1.6f * k, sw.y - 1.6f * k, 3.2f * k, 3.2f * k);
-        const PointF jk (p.getRight() - 13.0f * k, p.getCentreY() - 3.0f * k);
-        g.setGradientFill (chrome ({ jk.x - 5.0f * k, jk.y - 5.0f * k, 10.0f * k, 10.0f * k })); g.fillEllipse (jk.x - 5.0f * k, jk.y - 5.0f * k, 10.0f * k, 10.0f * k);
-        g.setColour (Colour (0xff050505)); g.fillEllipse (jk.x - 2.2f * k, jk.y - 2.2f * k, 4.4f * k, 4.4f * k);
-
-        // ornate corners
-        for (int cx = 0; cx < 2; ++cx)
-            for (int cy = 0; cy < 2; ++cy)
-            {
-                const float x0 = cx ? b.getRight() - 18.0f * k : b.getX(), y0 = cy ? b.getBottom() - 18.0f * k : b.getY();
-                Path cp; cp.addRoundedRectangle (x0, y0, 18.0f * k, 18.0f * k, 5.0f * k, 5.0f * k, ! cx && ! cy, cx && ! cy, ! cx && cy, cx && cy);
-                g.setGradientFill (goldGrad ({ x0, y0, 18.0f * k, 18.0f * k })); g.fillPath (cp);
-                filigree (g, { x0, y0, 18.0f * k, 18.0f * k }, Colour (0xff3a2a0c), 40 + cx * 2 + cy, 0.8f, 0.5f * k);
-                g.setColour (Colours::black.withAlpha (0.55f)); g.strokePath (cp, juce::PathStrokeType (0.7f));
-            }
+        const auto& im = image();
+        if (! im.isValid()) return;
+        g.setImageResamplingQuality (Graphics::highResamplingQuality);
+        g.drawImage (im, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+        if (! selected) AmpHead::drawLamp (g, lampRect.toFloat(), skins[amp].lamp, false);
     }
     void paintOverChildren (Graphics& g) override
     {
-        if (! selected)
-        {
-            const float k = (float) getWidth() / 394.0f;
-            g.setColour (Colours::black.withAlpha (0.2f));
-            g.fillRoundedRectangle (Rectangle<float> (4.0f * k, 38.0f * k, (float) getWidth() - 8.0f * k, (float) getHeight() - 40.0f * k), 6.0f * k);
-        }
+        if (selected) return;
+        g.setColour (Colours::black.withAlpha (0.28f));
+        g.drawImage (image(), getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit, true);
     }
     void mouseUp (const juce::MouseEvent& e) override { if (! e.mouseWasDraggedSinceMouseDown()) selectAmp (state, amp); }
     void resized() override
     {
-        const float k = (float) getWidth() / 394.0f;
-        auto b = Rectangle<int> (juce::roundToInt (4.0f * k), juce::roundToInt (38.0f * k), getWidth() - juce::roundToInt (8.0f * k), getHeight() - juce::roundToInt (40.0f * k));
-        auto in = b.reduced (juce::roundToInt (10.0f * k));
-        strip = in.removeFromBottom (juce::roundToInt (58.0f * k));
-        in.removeFromBottom (juce::roundToInt (5.0f * k));
-        front = in;
-        lampRect = Rectangle<int> (0, 0, juce::roundToInt (14.0f * k), juce::roundToInt (14.0f * k)).withCentre ({ strip.getX() + juce::roundToInt (21.0f * k), strip.getY() + juce::roundToInt (18.0f * k) });
-        lamp.setBounds (lampRect.expanded (juce::roundToInt (8.0f * k)));
-        auto kr = strip.withTrimmedLeft (juce::roundToInt (40.0f * k)).withTrimmedRight (juce::roundToInt (24.0f * k)).withTrimmedTop (juce::roundToInt (2.0f * k));
+        const auto& im = image();
+        if (! im.isValid()) return;
+        static const int plates[3][4] { { 30, 139, 503, 194 }, { 31, 140, 504, 196 }, { 31, 143, 505, 199 } };   // control plate in image pixels
+        const float sx = (float) getWidth() / (float) im.getWidth(), sy = (float) getHeight() / (float) im.getHeight();
+        const auto* pl = plates[amp];
+        const Rectangle<int> plate (juce::roundToInt ((float) pl[0] * sx), juce::roundToInt ((float) pl[1] * sy),
+                                    juce::roundToInt ((float) (pl[2] - pl[0]) * sx), juce::roundToInt ((float) (pl[3] - pl[1]) * sy));
+        const int ls = juce::jmax (8, plate.getHeight() / 4);
+        lampRect = Rectangle<int> (0, 0, ls, ls).withCentre ({ plate.getX() + plate.getHeight() / 2 + 4, plate.getCentreY() - 3 });
+        lamp.setBounds (lampRect.expanded (ls / 2 + 2));
+        auto kr = plate.withTrimmedLeft (plate.getHeight() + 6).withTrimmedRight (plate.getHeight() / 3).expanded (0, 2);
         const int kw = kr.getWidth() / 6;
         for (int i = 0; i < 6; ++i) knobs[i]->setBounds (kr.removeFromLeft (kw));
     }
@@ -1022,54 +865,18 @@ public:
         if (on) g.setGradientFill (ColourGradient (Colours::white, r.getCentreX() - r.getWidth() * 0.2f, r.getCentreY() - r.getHeight() * 0.2f, col, r.getRight(), r.getBottom(), true));
         else    g.setGradientFill (ColourGradient (col.withMultipliedBrightness (0.35f), 0.0f, r.getY(), col.withMultipliedBrightness (0.12f), 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 2.0f);
-        g.setColour (Colours::white.withAlpha (on ? 0.5f : 0.15f)); g.drawLine (r.getX() + 2.0f, r.getY() + 2.5f, r.getRight() - 3.0f, r.getY() + 2.5f, 1.0f);
     }
 
 private:
-    static void cathedralCrest (Graphics& g, PointF base, float k)
+    const juce::Image& image() const
     {
-        const float w = 124.0f * k;
-        const Rectangle<float> block (base.x - w * 0.5f, base.y - 30.0f * k, w, 30.0f * k);
-        glow (g, { base.x, base.y - 22.0f * k }, 70.0f * k, Colour (0xffffb24a), 0.35f);
-        for (int i = -3; i <= 3; ++i)      // pinnacles
-        {
-            const float px = base.x + (float) i * 18.0f * k, ph = (i == 0 ? 40.0f : (std::abs (i) == 3 ? 16.0f : 26.0f - (float) std::abs (i) * 2.0f)) * k;
-            Path sp; sp.startNewSubPath (px - 4.5f * k, block.getY() + 2.0f * k); sp.lineTo (px, block.getY() - ph + 14.0f * k); sp.lineTo (px + 4.5f * k, block.getY() + 2.0f * k); sp.closeSubPath();
-            g.setGradientFill (goldGrad ({ px - 5.0f, block.getY() - ph, 10.0f, ph })); g.fillPath (sp);
-        }
-        g.setGradientFill (ColourGradient (Colour (0xffc99b45), 0.0f, block.getY(), Colour (0xff5a4018), 0.0f, block.getBottom(), false));
-        g.fillRect (block);
-        filigree (g, block, Colour (0xfffff0c0), 55, 0.5f, 0.6f * k);
-        for (int i = -2; i <= 2; ++i)      // glowing arched windows
-        {
-            const float ww = (i == 0 ? 13.0f : 9.0f) * k, wh = (i == 0 ? 24.0f : 18.0f) * k;
-            const Rectangle<float> wr (base.x + (float) i * 22.0f * k - ww * 0.5f, block.getBottom() - wh - 2.0f * k, ww, wh);
-            const Path a = lancet (wr);
-            g.setGradientFill (ColourGradient (Colour (0xfffff2c8), wr.getCentreX(), wr.getCentreY(), Colour (0xffff8a1e), wr.getCentreX(), wr.getY(), true));
-            g.fillPath (a);
-            g.setColour (Colour (0xff3a2608)); g.strokePath (a, juce::PathStrokeType (1.0f * k));
-        }
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawRect (block, 0.8f);
+        static const char* const names[3] { "amp_riot_png", "amp_soloist_png", "amp_cathedral_png" };
+        return asset (names[amp]);
     }
-    static void soloistCrest (Graphics& g, PointF base, float k)
-    {
-        Path p; p.startNewSubPath (base.x - 46.0f * k, base.y);
-        p.cubicTo (base.x - 30.0f * k, base.y - 4.0f * k, base.x - 22.0f * k, base.y - 22.0f * k, base.x, base.y - 26.0f * k);
-        p.cubicTo (base.x + 22.0f * k, base.y - 22.0f * k, base.x + 30.0f * k, base.y - 4.0f * k, base.x + 46.0f * k, base.y);
-        p.closeSubPath();
-        g.setGradientFill (ColourGradient (Colour (0xffd8ac55), 0.0f, base.y - 26.0f * k, Colour (0xff5a4018), 0.0f, base.y, false)); g.fillPath (p);
-        filigree (g, p.getBounds(), Colour (0xfffff0c0), 66, 0.5f, 0.5f * k);
-        g.setGradientFill (goldGrad (p.getBounds())); g.strokePath (p, juce::PathStrokeType (1.2f * k));
-        const PointF gem (base.x, base.y - 12.0f * k);
-        glow (g, gem, 22.0f * k, Colour (0xffff5a2a), 0.6f);
-        g.setGradientFill (ColourGradient (Colour (0xffffd6a0), gem.x - 2.0f * k, gem.y - 2.0f * k, Colour (0xffb51e10), gem.x + 5.0f * k, gem.y + 5.0f * k, true));
-        g.fillEllipse (gem.x - 6.0f * k, gem.y - 5.0f * k, 12.0f * k, 10.0f * k);
-    }
-
     static constexpr const char* suffix[6] { "gain", "bass", "mid", "treble", "presence", "master" };
     APVTS& state; int amp; bool selected = false;
     juce::OwnedArray<Knob> knobs; juce::ToggleButton lamp; std::unique_ptr<APVTS::ButtonAttachment> lampAttachment;
-    Rectangle<int> front, strip, lampRect;
+    Rectangle<int> lampRect;
 };
 
 //==============================================================================
@@ -1079,8 +886,8 @@ private:
 class PedalPlate final : public juce::Component
 {
 public:
-    PedalPlate (APVTS& s, const juce::String& name, const char* onParam, Colour hue_, std::vector<std::pair<juce::String, juce::String>> ks, int seed_)
-        : state (s), title (name.toUpperCase()), param (onParam), hue (hue_), seed (seed_)
+    PedalPlate (APVTS& s, const juce::String& name, const char* onParam, Colour hue_, std::vector<std::pair<juce::String, juce::String>> ks, int seed_, const char* imageName = nullptr)
+        : state (s), title (name.toUpperCase()), param (onParam), hue (hue_), seed (seed_), imgName (imageName)
     {
         for (auto& k : ks)
         {
@@ -1098,17 +905,27 @@ public:
             Graphics ag (art);
             const auto b = getLocalBounds().toFloat().reduced (2.0f);
             shadow (ag, b, 7.0f, 12, 5, 0.7f);
-            etched (ag, b, 7.0f, hue, seed, 0.8f);
-            for (auto pt : { b.getTopLeft().translated (8, 8), b.getTopRight().translated (-8, 8), b.getBottomLeft().translated (8, -8), b.getBottomRight().translated (-8, -8) })
-                screw (ag, pt.x, pt.y, 2.8f);
-            const auto nameR = Rectangle<float> (b.getX(), b.getBottom() - 36.0f, b.getWidth(), 24.0f);
-            ag.setFont (font (16.5f, W::Bold, 0.05f));
+            if (imgName != nullptr && asset (imgName).isValid())
+            {
+                ag.setImageResamplingQuality (Graphics::highResamplingQuality);
+                ag.drawImage (asset (imgName), b, juce::RectanglePlacement::stretchToFit);
+                ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, b.getY() + b.getHeight() * 0.55f, Colours::black.withAlpha (0.45f), 0.0f, b.getBottom(), false));
+                ag.fillRoundedRectangle (b.reduced (4.0f), 5.0f);
+            }
+            else
+            {
+                etched (ag, b, 7.0f, hue, seed, 0.8f);
+                for (auto pt : { b.getTopLeft().translated (8, 8), b.getTopRight().translated (-8, 8), b.getBottomLeft().translated (8, -8), b.getBottomRight().translated (-8, -8) })
+                    screw (ag, pt.x, pt.y, 2.8f);
+            }
+            const auto nameR = Rectangle<float> (b.getX(), b.getBottom() - 32.0f, b.getWidth(), 22.0f);
+            ag.setFont (font (15.5f, W::Bold, 0.05f));
             glowText (ag, title, nameR, juce::Justification::centred, hue, 1.5f);
             ag.setColour (Colours::black.withAlpha (0.7f)); ag.drawText (title, nameR.translated (0.0f, 1.5f), juce::Justification::centred);
             ag.setColour (Colours::white.withAlpha (0.96f)); ag.drawText (title, nameR, juce::Justification::centred);
         }
         g.drawImageAt (art, 0, 0);
-        led (g, { 20.0f, 22.0f }, 4.0f, hue.brighter (0.5f), isOn (state, param));
+        led (g, { 22.0f, 24.0f }, 3.6f, hue.brighter (0.5f), isOn (state, param));
     }
     void paintOverChildren (Graphics& g) override
     {
@@ -1116,15 +933,15 @@ public:
     }
     void resized() override
     {
-        auto r = getLocalBounds().withTrimmedLeft (30).withTrimmedRight (8).withTrimmedTop (4);
-        auto kr = r.removeFromTop (66);
+        auto r = getLocalBounds().withTrimmedLeft (32).withTrimmedRight (14).withTrimmedTop (8);
+        auto kr = r.removeFromTop (58);
         const int kw = kr.getWidth() / juce::jmax (1, knobs.size());
         for (auto* k : knobs) k->setBounds (kr.removeFromLeft (kw));
         art = {};
     }
     void mouseUp (const juce::MouseEvent& e) override { if (! e.mouseWasDraggedSinceMouseDown()) { toggle (state, param); repaint(); } }
 private:
-    APVTS& state; juce::String title, param; Colour hue; int seed; juce::OwnedArray<Knob> knobs; juce::Image art;
+    APVTS& state; juce::String title, param; Colour hue; int seed; const char* imgName; juce::OwnedArray<Knob> knobs; juce::Image art;
 };
 
 /** Full-size etched stomp box for the pedal pages. */
@@ -1463,55 +1280,61 @@ public:
     void paint (Graphics& g) override
     {
         auto& s = proc.apvts;
-        const auto b = getLocalBounds().toFloat();
-        g.setGradientFill (ColourGradient (Colour (0xff1c1a18), 0.0f, b.getY(), Colour (0xff060606), 0.0f, b.getBottom(), false));
-        g.fillRoundedRectangle (b, 6.0f);
-        texture (g, tex().grain, b, 6.0f, 1.0f);
-        const auto mesh = b.reduced (14.0f, 12.0f);
-        {
-            Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (mesh.toNearestInt());
-            g.setColour (Colour (0xff121214)); g.fillRect (mesh);
-            for (float y = mesh.getY(); y < mesh.getBottom(); y += 6.0f)            // basket weave
-                for (float x = mesh.getX() + (((int) ((y - mesh.getY()) / 6.0f)) % 2 ? 3.0f : 0.0f); x < mesh.getRight(); x += 6.0f)
-                {
-                    g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (x, y + 1.0f, 3.0f, 1.2f);
-                    g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (x + 3.0f, y + 1.0f, 1.0f, 4.0f);
-                }
-            g.setGradientFill (ColourGradient (Colour (0xff6f9bff).withAlpha (0.10f), mesh.getCentreX(), mesh.getY() - 20.0f, Colours::black.withAlpha (0.55f), mesh.getX(), mesh.getBottom() + 60.0f, true));
-            g.fillRect (mesh);
-        }
-        g.setColour (Colours::black.withAlpha (0.85f)); g.drawRoundedRectangle (mesh.expanded (2.0f), 4.0f, 2.0f);
-        g.setGradientFill (goldGrad (b)); g.drawRoundedRectangle (b.reduced (1.0f), 6.0f, 1.6f);
-        g.setGradientFill (goldGrad (mesh)); g.drawRoundedRectangle (mesh.expanded (5.0f), 5.0f, 0.9f);
-        const float sc = mesh.getHeight() / 160.0f;
-        rcMonogram (g, { mesh.getCentreX(), mesh.getCentreY() - 8.0f * sc }, 44.0f * sc, 0.16f);
-        drawMic (g, (int) s.getRawParameterValue ("cab_mic_a")->load(), { mesh.getX() + mesh.getWidth() * 0.27f, mesh.getBottom() - 4.0f }, 1.05f * sc, 1.0f);
-        drawMic (g, (int) s.getRawParameterValue ("cab_mic_b")->load(), { mesh.getX() + mesh.getWidth() * 0.74f, mesh.getBottom() - 4.0f }, 1.05f * sc, -1.0f);
-        if (! isOn (s, "cab_on")) { g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (b, 6.0f); }
+        const auto& cab = asset ("cab_png");
+        if (! cab.isValid()) return;
+        g.setImageResamplingQuality (Graphics::highResamplingQuality);
+        const auto r = getLocalBounds().toFloat();
+        shadow (g, r.reduced (4.0f), 6.0f, 18, 6, 0.7f);
+        drawSliced (g, cab, r, false);
+        const float floorY = r.getBottom() - r.getHeight() * 0.09f;
+        drawMicImage (g, (int) s.getRawParameterValue ("cab_mic_a")->load(), { r.getX() + r.getWidth() * 0.27f, floorY }, r.getHeight() * 0.76f, false);
+        drawMicImage (g, (int) s.getRawParameterValue ("cab_mic_b")->load(), { r.getX() + r.getWidth() * 0.73f, floorY }, r.getHeight() * 0.76f, true);
+        if (! isOn (s, "cab_on")) { g.setColour (Colours::black.withAlpha (0.5f)); drawSliced (g, cab, r, true); }
     }
 private:
+    /** Draws the cabinet at any width: the end caps and the centre (RC monogram) keep their proportions, only the grille stretches. */
+    static void drawSliced (Graphics& g, const juce::Image& im, Rectangle<float> r, bool alphaOnly)
+    {
+        const float iw = (float) im.getWidth(), ih = (float) im.getHeight(), sc = r.getHeight() / ih;
+        const float xs[6] { 0.0f, iw * 0.07f, iw * 0.36f, iw * 0.64f, iw * 0.93f, iw };
+        const float fixedW = (xs[1] + (xs[3] - xs[2]) + (xs[5] - xs[4])) * sc;
+        const float stretchW = juce::jmax (0.0f, (r.getWidth() - fixedW) * 0.5f);
+        const float dw[5] { xs[1] * sc, stretchW, (xs[3] - xs[2]) * sc, stretchW, (xs[5] - xs[4]) * sc };
+        float x = r.getX();
+        for (int i = 0; i < 5; ++i)
+        {
+            const auto src = im.getClippedImage (Rectangle<int> ((int) xs[i], 0, juce::jmax (1, (int) (xs[i + 1] - xs[i])), (int) ih));
+            g.drawImage (src, Rectangle<float> (x, r.getY(), dw[i] + 0.5f, r.getHeight()), juce::RectanglePlacement::stretchToFit, alphaOnly);
+            x += dw[i];
+        }
+    }
+    static void drawMicImage (Graphics& g, int type, PointF base, float height, bool mirror)
+    {
+        const char* name = type == 3 ? "mic_condenser_png" : (type == 2 ? "mic_ribbon_png" : "mic_dynamic_png");
+        const auto& im = asset (name);
+        if (! im.isValid()) return;
+        const float h = height * (type == 0 || type == 1 ? 0.95f : 1.0f), sc = h / (float) im.getHeight(), w = (float) im.getWidth() * sc;
+        auto t = juce::AffineTransform::scale (sc);
+        if (mirror) t = t.followedBy (juce::AffineTransform::scale (-1.0f, 1.0f).translated (w, 0.0f));
+        if (type == 1) t = t.followedBy (juce::AffineTransform::rotation (mirror ? 0.22f : -0.22f, w * 0.5f, h));     // off-axis: tilted away
+        t = t.translated (base.x - w * 0.5f, base.y - h);
+        g.setColour (Colours::black.withAlpha (0.45f));
+        g.fillEllipse (base.x - w * 0.42f, base.y - 5.0f, w * 0.84f, 10.0f);
+        g.drawImageTransformed (im, t);
+    }
     ApolloAudioProcessor& proc;
 };
 
 /** Small "room" picture: a stained window with beams, as in a venue preview. */
 void roomPicture (Graphics& g, Rectangle<float> r)
 {
-    Graphics::ScopedSaveState ss (g);
-    g.reduceClipRegion (r.toNearestInt());
-    g.setGradientFill (ColourGradient (Colour (0xff0f1a3a), 0.0f, r.getY(), Colour (0xff04060c), 0.0f, r.getBottom(), false)); g.fillRect (r);
-    for (int i = 0; i < 4; ++i)
-    {
-        const float aw = r.getWidth() * (0.5f + 0.15f * (float) i);
-        g.setColour (Colour (0xff1c2a4c).withAlpha (0.8f)); g.strokePath (lancet ({ r.getCentreX() - aw * 0.5f, r.getY() + 8.0f + 6.0f * (float) i, aw, r.getHeight() }), juce::PathStrokeType (2.0f));
-    }
-    stainedWindow (g, { r.getCentreX() - 18.0f, r.getY() + 22.0f, 36.0f, 70.0f }, 21, 1.0f);
-    const PointF src (r.getRight() - 16.0f, r.getY() + 6.0f);
-    Path beam; beam.startNewSubPath (src.x - 4.0f, src.y); beam.lineTo (src.x + 4.0f, src.y); beam.lineTo (r.getCentreX() - 10.0f, r.getBottom()); beam.lineTo (r.getCentreX() - 60.0f, r.getBottom()); beam.closeSubPath();
-    g.setGradientFill (ColourGradient (Colour (0xffbcd6ff).withAlpha (0.4f), src.x, src.y, Colours::transparentWhite, r.getCentreX(), r.getBottom(), false)); g.fillPath (beam);
-    glow (g, src, 18.0f, Colour (0xffd4e4ff), 0.6f);
-    for (int k = 0; k < 9; ++k) candle (g, { r.getX() + 14.0f + (float) k * (r.getWidth() - 28.0f) / 8.0f, r.getBottom() - 14.0f }, 0.55f);
-    g.setGradientFill (ColourGradient (Colour (0xffffe6b0).withAlpha (0.35f), r.getCentreX(), r.getBottom() - 30.0f, Colours::transparentWhite, r.getCentreX(), r.getBottom() - 60.0f, true));
+    const auto& bg = asset ("background_jpg");
+    if (! bg.isValid()) return;
+    // the centre of the hall: rose window, chandeliers and the floor
+    const auto crop = Rectangle<int> (bg.getWidth() * 34 / 100, bg.getHeight() * 16 / 100, bg.getWidth() * 32 / 100, bg.getHeight() * 64 / 100);
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    g.drawImage (bg.getClippedImage (crop), r, juce::RectanglePlacement::fillDestination);
+    g.setGradientFill (ColourGradient (Colours::transparentBlack, r.getCentreX(), r.getCentreY(), Colours::black.withAlpha (0.45f), r.getX(), r.getY(), true));
     g.fillRect (r);
 }
 
@@ -1541,16 +1364,16 @@ public:
         addChoice (cabType, "cab_type", cabAtt);
         addChoice (micA, "cab_mic_a", micAAtt);
         addChoice (micB, "cab_mic_b", micBAtt);
-        for (auto* k : { &mix, &room }) { k->setStyle ("ampk", goldMid); addAndMakeVisible (k); }
-        auto add = [&] (const char* n, const char* prm, Colour c, std::vector<std::pair<juce::String, juce::String>> ks, int seed)
-        { addAndMakeVisible (plates.add (new PedalPlate (s, n, prm, c, std::move (ks), seed))); };
-        add ("Harmony",    "mv_on",   Colour (0xff3fcf8a), { { "mv1_semi", "Interval" }, { "mv1_level", "Voice" }, { "mv_dry", "Dry" } }, 101);
-        add ("Compressor", "comp_on", Colour (0xff3f8cff), { { "comp_thresh", "Sustain" }, { "comp_ratio", "Ratio" }, { "comp_makeup", "Level" } }, 102);
-        add ("Overdrive",  "od1_on",  Colour (0xffff5a3a), { { "od1_drive", "Drive" }, { "od1_tone", "Tone" }, { "od1_level", "Level" } }, 103);
-        add ("Gold Drive", "od2_on",  Colour (0xffe3b23c), { { "od2_gain", "Gain" }, { "od2_treble", "Treble" }, { "od2_level", "Output" } }, 104);
-        add ("Chorus",     "cho_on",  Colour (0xff3fa8ff), { { "cho_rate", "Rate" }, { "cho_depth", "Depth" }, { "cho_mix", "Mix" } }, 105);
-        add ("Delay",      "dly_on",  Colour (0xffff8a2a), { { "dly_time", "Time" }, { "dly_fb", "Repeats" }, { "dly_mix", "Mix" } }, 106);
-        add ("Reverb",     "rev_on",  Colour (0xffa76cff), { { "rev_decay", "Decay" }, { "rev_tone", "Tone" }, { "rev_mix", "Mix" } }, 107);
+        for (auto* k : { &mix, &room }) { k->setStyle ("img", goldMid); addAndMakeVisible (k); }
+        auto add = [&] (const char* n, const char* prm, Colour c, std::vector<std::pair<juce::String, juce::String>> ks, int seed, const char* img)
+        { addAndMakeVisible (plates.add (new PedalPlate (s, n, prm, c, std::move (ks), seed, img))); };
+        add ("Harmony",    "mv_on",   Colour (0xff3fcf8a), { { "mv1_semi", "Interval" }, { "mv1_level", "Voice" }, { "mv_dry", "Dry" } }, 101, "pedal_green_png");
+        add ("Compressor", "comp_on", Colour (0xff3f8cff), { { "comp_thresh", "Sustain" }, { "comp_ratio", "Ratio" }, { "comp_makeup", "Level" } }, 102, "pedal_blue_png");
+        add ("Overdrive",  "od1_on",  Colour (0xffff5a3a), { { "od1_drive", "Drive" }, { "od1_tone", "Tone" }, { "od1_level", "Level" } }, 103, "pedal_red_png");
+        add ("Gold Drive", "od2_on",  Colour (0xffe3b23c), { { "od2_gain", "Gain" }, { "od2_treble", "Treble" }, { "od2_level", "Output" } }, 104, "pedal_gold_png");
+        add ("Chorus",     "cho_on",  Colour (0xff3fa8ff), { { "cho_rate", "Rate" }, { "cho_depth", "Depth" }, { "cho_mix", "Mix" } }, 105, "pedal_blue2_png");
+        add ("Delay",      "dly_on",  Colour (0xffff8a2a), { { "dly_time", "Time" }, { "dly_fb", "Repeats" }, { "dly_mix", "Mix" } }, 106, "pedal_orange_png");
+        add ("Reverb",     "rev_on",  Colour (0xffa76cff), { { "rev_decay", "Decay" }, { "rev_tone", "Tone" }, { "rev_mix", "Mix" } }, 107, "pedal_purple_png");
         setAmp ((int) s.getRawParameterValue ("amp_type")->load());
     }
     void setAmp (int a) { activeAmp = juce::jlimit (0, 2, a); for (auto* h : heads) h->setSelected (h->ampIndex() == activeAmp); repaint(); }
@@ -1577,13 +1400,13 @@ public:
     void resized() override
     {
         const int order[3] { 2, 0, 1 };
-        const int xs[3] { 42, 452, 845 }, ws[3] { 394, 377, 394 };
+        const int hw = 400, gap = (getWidth() - 2 * 26 - 3 * hw) / 2;
         for (int i = 0; i < 3; ++i)
             for (auto* h : heads)
                 if (h->ampIndex() == order[i])
                 {
-                    const int hh = juce::roundToInt (180.0f * (float) ws[i] / 394.0f);
-                    h->setBounds (xs[i], 368 - hh, ws[i], hh);
+                    const int hh = h->heightFor (hw);
+                    h->setBounds (26 + i * (hw + gap), 370 - hh, hw, hh);
                 }
         ledgeY = 368.0f;
         front.setBounds (302, 400, 684, 184);
@@ -1592,8 +1415,8 @@ public:
         micB.setBounds (34, 528, 244, 28);
         mix.setBounds (1006, 430, 66, 46);
         room.setBounds (1006, 516, 66, 46);
-        const int pw = 170, gap = (1280 - 2 * 18 - 7 * pw) / 6;
-        for (int i = 0; i < plates.size(); ++i) plates[i]->setBounds (18 + i * (pw + gap), 594, pw, 120);
+        const int pw = 170, pgap = (1280 - 2 * 18 - 7 * pw) / 6;
+        for (int i = 0; i < plates.size(); ++i) plates[i]->setBounds (18 + i * (pw + pgap), 598, pw, 112);
         art = {};
     }
     void refreshState() { for (auto* p : plates) p->repaint(); front.repaint(); repaint (Rectangle<int> (990, 400, 100, 184)); }
@@ -2021,6 +1844,297 @@ public:
     }
 };
 
+//==============================================================================
+// Presets: in-app browser (no file dialogs)
+//==============================================================================
+class PresetManager
+{
+public:
+    struct Entry { juce::String name; bool factory = false; int index = -1; juce::File file; juce::String key() const { return (factory ? "F:" : "U:") + name; } };
+
+    explicit PresetManager (ApolloAudioProcessor& p) : proc (p) { loadFavourites(); refresh(); }
+
+    static juce::File dir()
+    {
+        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Apollo Trinity Presets");
+        d.createDirectory(); return d;
+    }
+    void refresh()
+    {
+        entries.clear();
+        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
+        for (int i = 0; i < (int) fp.size(); ++i) entries.push_back ({ fp[(size_t) i].name, true, i, {} });
+        auto files = dir().findChildFiles (juce::File::findFiles, false, "*.apollo");
+        files.sort();
+        for (auto& f : files) entries.push_back ({ f.getFileNameWithoutExtension(), false, -1, f });
+        if (current >= (int) entries.size()) current = -1;
+    }
+    bool load (int i)
+    {
+        if (! juce::isPositiveAndBelow (i, (int) entries.size())) return false;
+        const auto& e = entries[(size_t) i];
+        bool ok = true;
+        if (e.factory) proc.setCurrentProgram (e.index); else ok = proc.loadPresetFromFile (e.file);
+        if (ok) current = i;
+        return ok;
+    }
+    int save (const juce::String& rawName)
+    {
+        const auto name = juce::File::createLegalFileName (rawName.trim());
+        if (name.isEmpty()) return -1;
+        const auto f = dir().getChildFile (name + ".apollo");
+        if (! proc.savePresetToFile (f)) return -1;
+        refresh();
+        for (int i = 0; i < (int) entries.size(); ++i) if (! entries[(size_t) i].factory && entries[(size_t) i].name == name) { current = i; return i; }
+        return -1;
+    }
+    bool remove (int i)
+    {
+        if (! juce::isPositiveAndBelow (i, (int) entries.size()) || entries[(size_t) i].factory) return false;
+        favourites.removeString (entries[(size_t) i].key()); saveFavourites();
+        const bool ok = entries[(size_t) i].file.moveToTrash() || entries[(size_t) i].file.deleteFile();
+        if (current == i) current = -1;
+        refresh(); return ok;
+    }
+    bool rename (int i, const juce::String& rawName)
+    {
+        const auto name = juce::File::createLegalFileName (rawName.trim());
+        if (name.isEmpty() || ! juce::isPositiveAndBelow (i, (int) entries.size()) || entries[(size_t) i].factory) return false;
+        const auto target = dir().getChildFile (name + ".apollo");
+        if (target.exists()) return false;
+        const bool wasFav = isFavourite (i);
+        if (! entries[(size_t) i].file.moveFileTo (target)) return false;
+        if (wasFav) { favourites.removeString (entries[(size_t) i].key()); favourites.add ("U:" + name); saveFavourites(); }
+        const bool wasCurrent = current == i;
+        refresh();
+        if (wasCurrent) for (int k = 0; k < (int) entries.size(); ++k) if (! entries[(size_t) k].factory && entries[(size_t) k].name == name) current = k;
+        return true;
+    }
+    bool isFavourite (int i) const { return juce::isPositiveAndBelow (i, (int) entries.size()) && favourites.contains (entries[(size_t) i].key()); }
+    void toggleFavourite (int i)
+    {
+        if (! juce::isPositiveAndBelow (i, (int) entries.size())) return;
+        const auto k = entries[(size_t) i].key();
+        if (favourites.contains (k)) favourites.removeString (k); else favourites.add (k);
+        saveFavourites();
+    }
+    juce::String displayName() const
+    {
+        if (! juce::isPositiveAndBelow (current, (int) entries.size())) return "Untitled";
+        const auto& e = entries[(size_t) current];
+        return e.factory ? juce::String (e.index + 1).paddedLeft ('0', 2) + " - " + e.name : e.name;
+    }
+    std::vector<Entry> entries; int current = -1;
+private:
+    juce::File favFile() const { return dir().getChildFile ("favourites.txt"); }
+    void loadFavourites() { favourites.clear(); favourites.addLines (favFile().loadFileAsString()); favourites.removeEmptyStrings(); }
+    void saveFavourites() { favFile().replaceWithText (favourites.joinIntoString ("\n")); }
+    ApolloAudioProcessor& proc; juce::StringArray favourites;
+};
+
+class PresetBrowser final : public juce::Component, private juce::ListBoxModel
+{
+public:
+    PresetBrowser (PresetManager& m) : mgr (m)
+    {
+        static const char* const cats[4] { "ALL", "FACTORY", "USER", "FAVOURITES" };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* b = catButtons.add (new juce::TextButton (cats[i]));
+            b->onClick = [this, i] { category = i; rebuild(); };
+            addAndMakeVisible (b);
+        }
+        auto style = [] (juce::TextEditor& t, const juce::String& hint)
+        {
+            t.setFont (font (13.5f)); t.setTextToShowWhenEmpty (hint, textFaint);
+            t.setColour (juce::TextEditor::backgroundColourId, Colours::black.withAlpha (0.55f));
+            t.setColour (juce::TextEditor::outlineColourId, Colours::white.withAlpha (0.2f));
+            t.setColour (juce::TextEditor::focusedOutlineColourId, accent);
+            t.setColour (juce::TextEditor::textColourId, text);
+            t.setColour (juce::CaretComponent::caretColourId, accent);
+            t.setIndents (10, 7);
+        };
+        style (search, "Search presets"); style (nameBox, "Preset name");
+        search.onTextChange = [this] { rebuild(); };
+        nameBox.onReturnKey = [this] { saveNew(); };
+        addAndMakeVisible (search); addAndMakeVisible (nameBox);
+        list.setModel (this); list.setRowHeight (34);
+        list.setColour (juce::ListBox::backgroundColourId, Colours::transparentBlack);
+        list.setColour (juce::ListBox::outlineColourId, Colours::transparentBlack);
+        list.getViewport()->setScrollBarThickness (8);
+        addAndMakeVisible (list);
+        saveNewB.setButtonText ("SAVE NEW"); saveB.setButtonText ("SAVE"); renameB.setButtonText ("RENAME"); deleteB.setButtonText ("DELETE"); doneB.setButtonText ("DONE");
+        saveNewB.setToggleState (true, juce::dontSendNotification);
+        saveNewB.onClick = [this] { saveNew(); };
+        saveB.onClick = [this] { overwrite(); };
+        renameB.onClick = [this] { doRename(); };
+        deleteB.onClick = [this] { doDelete(); };
+        doneB.onClick = [this] { if (onClose) onClose(); };
+        for (auto* b : { &saveNewB, &saveB, &renameB, &deleteB, &doneB }) addAndMakeVisible (b);
+    }
+    std::function<void()> onClose, onChanged;
+
+    void open()
+    {
+        mgr.refresh(); confirmDelete = false; message = {};
+        nameBox.setText (! mgr.entries.empty() && mgr.current >= 0 && ! mgr.entries[(size_t) mgr.current].factory ? mgr.entries[(size_t) mgr.current].name : juce::String(), false);
+        rebuild();
+        for (int r = 0; r < (int) rows.size(); ++r) if (rows[(size_t) r] == mgr.current) { list.selectRow (r); list.scrollToEnsureRowIsOnscreen (r); }
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.setColour (Colours::black.withAlpha (0.55f)); g.fillAll();
+        const auto box = panel.toFloat();
+        ornatePanel (g, box, 16.0f, 88);
+        g.setGradientFill (goldGrad (box)); g.setFont (display (18.0f, true, 0.3f));
+        g.drawText ("PRESETS", box.withHeight (44.0f).translated (0.0f, 8.0f), juce::Justification::centred);
+        g.setColour (Colours::white.withAlpha (0.08f));
+        g.fillRect (sidebar.getRight() + 10, listArea.getY(), 1, listArea.getHeight());
+        g.setColour (Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (listArea.toFloat().expanded (4.0f), 8.0f);
+        g.setColour (textDim); g.setFont (font (11.0f, W::Medium));
+        const auto msg = confirmDelete ? juce::String ("Click DELETE again to remove \"") + selectedName() + "\"" : message;
+        g.drawText (msg, footerMsg, juce::Justification::centredLeft);
+        if (rows.empty())
+        {
+            g.setColour (textFaint); g.setFont (font (13.0f));
+            g.drawText (category == 3 ? "Star presets to collect them here." : (category == 2 ? "Save a preset to see it here." : "No presets match."), listArea, juce::Justification::centred);
+        }
+    }
+    void resized() override
+    {
+        panel = Rectangle<int> (0, 0, 780, 456).withCentre (getLocalBounds().getCentre().translated (0, 50));
+        auto r = panel.reduced (26, 20);
+        r.removeFromTop (44);
+        auto footer = r.removeFromBottom (40);
+        r.removeFromBottom (12);
+        sidebar = r.removeFromLeft (150);
+        for (auto* b : catButtons) { b->setBounds (sidebar.removeFromTop (32)); sidebar.removeFromTop (8); }
+        sidebar = r.withWidth (150).withX (panel.getX() + 26);
+        r.removeFromLeft (22);
+        search.setBounds (r.removeFromTop (34)); r.removeFromTop (10);
+        listArea = r; list.setBounds (r);
+        nameBox.setBounds (footer.removeFromLeft (220).reduced (0, 4)); footer.removeFromLeft (8);
+        saveNewB.setBounds (footer.removeFromLeft (96).reduced (0, 5)); footer.removeFromLeft (6);
+        saveB.setBounds (footer.removeFromLeft (70).reduced (0, 5)); footer.removeFromLeft (6);
+        renameB.setBounds (footer.removeFromLeft (80).reduced (0, 5)); footer.removeFromLeft (6);
+        deleteB.setBounds (footer.removeFromLeft (80).reduced (0, 5));
+        doneB.setBounds (footer.removeFromRight (86).reduced (0, 5));
+        footerMsg = Rectangle<int> (panel.getX() + 26, panel.getBottom() - 22, 600, 16);
+    }
+    void mouseUp (const juce::MouseEvent& e) override { if (! panel.contains (e.getPosition()) && onClose) onClose(); }
+
+private:
+    int getNumRows() override { return (int) rows.size(); }
+    void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (row, (int) rows.size())) return;
+        const int i = rows[(size_t) row];
+        const auto& e = mgr.entries[(size_t) i];
+        const auto r = Rectangle<float> (2.0f, 1.0f, (float) w - 4.0f, (float) h - 2.0f);
+        if (i == mgr.current) { g.setColour (accent.withAlpha (0.16f)); g.fillRoundedRectangle (r, 5.0f); g.setColour (accent.withAlpha (0.7f)); g.drawRoundedRectangle (r, 5.0f, 1.0f); }
+        else if (selected) { g.setColour (Colours::white.withAlpha (0.07f)); g.fillRoundedRectangle (r, 5.0f); }
+        // star
+        const PointF sc (20.0f, (float) h * 0.5f);
+        Path star;
+        for (int k = 0; k < 10; ++k)
+        {
+            const float a = (float) k * juce::MathConstants<float>::pi / 5.0f - juce::MathConstants<float>::halfPi, rad = k % 2 ? 3.2f : 7.5f;
+            const PointF p (sc.x + std::cos (a) * rad, sc.y + std::sin (a) * rad);
+            if (k == 0) star.startNewSubPath (p); else star.lineTo (p);
+        }
+        star.closeSubPath();
+        if (mgr.isFavourite (i)) { g.setGradientFill (goldGrad ({ sc.x - 8.0f, sc.y - 8.0f, 16.0f, 16.0f })); g.fillPath (star); }
+        else { g.setColour (Colours::white.withAlpha (0.25f)); g.strokePath (star, juce::PathStrokeType (1.0f)); }
+        g.setColour (i == mgr.current ? text : text.withAlpha (0.85f)); g.setFont (font (13.5f, i == mgr.current ? W::SemiBold : W::Regular));
+        g.drawText (e.factory ? juce::String (e.index + 1).paddedLeft ('0', 2) + "   " + e.name : e.name, 40, 0, w - 140, h, juce::Justification::centredLeft);
+        g.setColour (e.factory ? goldMid.withAlpha (0.8f) : Colour (0xff7fb0ff).withAlpha (0.8f)); g.setFont (font (9.0f, W::SemiBold, 0.2f));
+        g.drawText (e.factory ? "FACTORY" : "USER", w - 96, 0, 84, h, juce::Justification::centredRight);
+    }
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (! juce::isPositiveAndBelow (row, (int) rows.size())) return;
+        const int i = rows[(size_t) row];
+        confirmDelete = false; message = {};
+        if (e.x < 36) { mgr.toggleFavourite (i); if (category == 3) rebuild(); list.repaint(); return; }
+        if (mgr.load (i))
+        {
+            if (! mgr.entries[(size_t) i].factory) nameBox.setText (mgr.entries[(size_t) i].name, false);
+            if (onChanged) onChanged();
+        }
+        list.repaint(); repaint();
+    }
+    void returnKeyPressed (int) override { if (onClose) onClose(); }
+
+    int selectedIndex() const { const int r = list.getSelectedRow(); return juce::isPositiveAndBelow (r, (int) rows.size()) ? rows[(size_t) r] : mgr.current; }
+    juce::String selectedName() const { const int i = selectedIndex(); return juce::isPositiveAndBelow (i, (int) mgr.entries.size()) ? mgr.entries[(size_t) i].name : juce::String(); }
+    void rebuild()
+    {
+        rows.clear();
+        const auto q = search.getText().trim().toLowerCase();
+        for (int i = 0; i < (int) mgr.entries.size(); ++i)
+        {
+            const auto& e = mgr.entries[(size_t) i];
+            if (category == 1 && ! e.factory) continue;
+            if (category == 2 && e.factory) continue;
+            if (category == 3 && ! mgr.isFavourite (i)) continue;
+            if (q.isNotEmpty() && ! e.name.toLowerCase().contains (q)) continue;
+            rows.push_back (i);
+        }
+        for (int i = 0; i < catButtons.size(); ++i) catButtons[i]->setToggleState (i == category, juce::dontSendNotification);
+        list.updateContent(); list.repaint(); repaint();
+    }
+    void afterSave (int i, const juce::String& what)
+    {
+        if (i < 0) { message = "Couldn't save that preset."; repaint(); return; }
+        message = what; confirmDelete = false;
+        if (category == 1) category = 0;
+        rebuild();
+        for (int r = 0; r < (int) rows.size(); ++r) if (rows[(size_t) r] == i) { list.selectRow (r); list.scrollToEnsureRowIsOnscreen (r); }
+        if (onChanged) onChanged();
+    }
+    void saveNew()
+    {
+        auto name = nameBox.getText().trim();
+        if (name.isEmpty()) { message = "Type a name first."; repaint(); return; }
+        for (auto& e : mgr.entries) if (! e.factory && e.name.equalsIgnoreCase (juce::File::createLegalFileName (name))) { message = "A preset with that name exists. Use SAVE to overwrite it."; repaint(); return; }
+        afterSave (mgr.save (name), "Saved \"" + name + "\".");
+    }
+    void overwrite()
+    {
+        const int cur = mgr.current;
+        if (! juce::isPositiveAndBelow (cur, (int) mgr.entries.size()) || mgr.entries[(size_t) cur].factory) { message = "Factory presets can't be overwritten. Use SAVE NEW."; repaint(); return; }
+        const auto name = mgr.entries[(size_t) cur].name;
+        afterSave (mgr.save (name), "Updated \"" + name + "\".");
+    }
+    void doRename()
+    {
+        const int i = selectedIndex();
+        if (! juce::isPositiveAndBelow (i, (int) mgr.entries.size()) || mgr.entries[(size_t) i].factory) { message = "Pick one of your presets to rename."; repaint(); return; }
+        const auto name = nameBox.getText().trim();
+        if (name.isEmpty() || name == mgr.entries[(size_t) i].name) { message = "Type the new name in the box first."; repaint(); return; }
+        if (! mgr.rename (i, name)) { message = "Couldn't rename (is the name taken?)."; repaint(); return; }
+        message = "Renamed to \"" + name + "\"."; rebuild(); if (onChanged) onChanged();
+    }
+    void doDelete()
+    {
+        const int i = selectedIndex();
+        if (! juce::isPositiveAndBelow (i, (int) mgr.entries.size()) || mgr.entries[(size_t) i].factory) { message = "Factory presets can't be deleted."; confirmDelete = false; repaint(); return; }
+        if (! confirmDelete) { confirmDelete = true; repaint(); return; }
+        const auto name = mgr.entries[(size_t) i].name;
+        confirmDelete = false;
+        message = mgr.remove (i) ? "Deleted \"" + name + "\"." : juce::String ("Couldn't delete that preset.");
+        rebuild(); if (onChanged) onChanged();
+    }
+
+    PresetManager& mgr;
+    juce::OwnedArray<juce::TextButton> catButtons;
+    juce::TextEditor search, nameBox; juce::ListBox list;
+    juce::TextButton saveNewB, saveB, renameB, deleteB, doneB;
+    std::vector<int> rows; int category = 0; bool confirmDelete = false; juce::String message;
+    Rectangle<int> panel, sidebar, listArea, footerMsg;
+};
+
 class TabBar final : public juce::Component
 {
 public:
@@ -2071,7 +2185,7 @@ public:
           fx ("Post", "Effects", "", Colour (0xff3fa8ff)),
           inKnob (pr.apvts, "in_gain", "", "ampk"), outKnob (pr.apvts, "out_gain", "", "ampk"),
           prev (IconButton::prev), next (IconButton::next), more (IconButton::dots),
-          updater (JucePlugin_VersionString), transpose (pr.apvts), tuner (pr)
+          updater (JucePlugin_VersionString), transpose (pr.apvts), tuner (pr), presetMgr (pr), browser (presetMgr)
     {
         auto& s = pr.apvts;
         pedals.board.add (new Pedal (s, "Harmony", "Multi Voicer", "AP-01", "mv_on", Colour (0xff3fcf8a),
@@ -2092,8 +2206,11 @@ public:
         tabs.onSelect = [this] (int i) { showPage (i, true); };
         addAndMakeVisible (tabs);
 
-        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
-        { const int i = juce::jlimit (0, (int) fp.size() - 1, proc.getCurrentProgram()); presetName = juce::String (i + 1).paddedLeft ('0', 2) + " - " + fp[(size_t) i].name; }
+        if (presetMgr.current < 0) presetMgr.current = juce::jlimit (0, (int) presetMgr.entries.size() - 1, proc.getCurrentProgram());
+        presetName = presetMgr.displayName();
+        browser.onClose = [this] { browser.setVisible (false); };
+        browser.onChanged = [this] { presetLoaded(); };
+        addChildComponent (browser);
         prev.onClick = [this] { stepPreset (-1); }; next.onClick = [this] { stepPreset (1); };
         more.onClick = [this] { showMoreMenu(); };
         for (auto* b : { &prev, &next, &more }) addAndMakeVisible (b);
@@ -2101,7 +2218,7 @@ public:
         tunerButton.onClick = [this] { setTuner (true); };
         tuner.onClose = [this] { setTuner (false); };
         addChildComponent (tuner);
-        for (auto* k : { &inKnob, &outKnob }) { k->setStyle ("ampk", goldMid); addAndMakeVisible (k); }
+        for (auto* k : { &inKnob, &outKnob }) { k->setStyle ("img", goldMid); addAndMakeVisible (k); }
 
         // over-the-air updates
         installButton.setButtonText ("INSTALL UPDATE");
@@ -2124,6 +2241,7 @@ public:
         setSize (ApolloAudioProcessorEditor::baseW, ApolloAudioProcessorEditor::baseH);
         showPage (0, false);
         updater.check();
+        presetHash = paramHash();
     }
 
     void showPage (int i, bool animate)
@@ -2173,7 +2291,7 @@ public:
         g.drawImageAt (backdrop, 0, 0);
         g.drawImageAt (header, 0, 0);
         g.setColour (text); g.setFont (font (13.5f, W::Medium));
-        g.drawText (presetName, presetArea.reduced (12, 0).withTrimmedRight (20), juce::Justification::centredLeft);
+        g.drawText (presetName + (std::abs (lastHash - presetHash) > 1.0e-9 && presetHash != 0.0 ? "  *" : ""), presetArea.reduced (12, 0).withTrimmedRight (20), juce::Justification::centredLeft);
         Path ar; const float ax = (float) presetArea.getRight() - 16.0f, ay = (float) presetArea.getCentreY();
         ar.startNewSubPath (ax - 4.0f, ay - 2.0f); ar.lineTo (ax, ay + 2.0f); ar.lineTo (ax + 4.0f, ay - 2.0f);
         g.setColour (text.withAlpha (0.8f)); g.strokePath (ar, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -2224,7 +2342,7 @@ public:
                     r.withTrimmedLeft (18.0f).withTrimmedRight (260.0f), juce::Justification::centredLeft);
         drawUpdateStatus (g, r.withTrimmedLeft (r.getWidth() - 520.0f).withTrimmedRight (250.0f).toNearestInt());
     }
-    void mouseUp (const juce::MouseEvent& e) override { if (presetArea.contains (e.getPosition())) showPresetMenu(); }
+    void mouseUp (const juce::MouseEvent& e) override { if (presetArea.contains (e.getPosition())) openBrowser(); }
 
     void resized() override
     {
@@ -2237,8 +2355,9 @@ public:
         transpose.setBounds (306, 136, 162, 26);
         tunerButton.setBounds (818, 136, 92, 26);
         tuner.setBounds (getLocalBounds());
-        inKnob.setBounds (111, 34, 68, 68);   inMeter = { 207, 26, 12, 104 };
-        outKnob.setBounds (1101, 34, 68, 68); outMeter = { 1061, 26, 12, 104 };
+        browser.setBounds (getLocalBounds());
+        inKnob.setBounds (113, 36, 64, 64);   inMeter = { 207, 26, 12, 104 };
+        outKnob.setBounds (1103, 36, 64, 64); outMeter = { 1061, 26, 12, 104 };
         ioText[0] = { 85, 132, 120, 16 }; ioText[1] = { 1075, 132, 120, 16 };
         layoutUpdate();
         backdrop = {};
@@ -2290,36 +2409,19 @@ private:
         const float w = (float) getWidth(), cx = w * 0.5f;
         g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.6f), 0.0f, 0.0f, Colours::transparentBlack, 0.0f, 214.0f, false));
         g.fillRect (0.0f, 0.0f, w, 214.0f);
-        // APOLLO, flanked by fine rules
-        const auto brand = Rectangle<float> (cx - 120.0f, 10.0f, 240.0f, 20.0f);
-        g.setColour (text.withAlpha (0.88f)); g.setFont (font (15.0f, W::Medium, 0.95f));
+        // APOLLO, flanked by fine rules, over the title artwork
+        const auto brand = Rectangle<float> (cx - 120.0f, 2.0f, 240.0f, 16.0f);
+        g.setColour (text.withAlpha (0.85f)); g.setFont (font (12.0f, W::Medium, 0.95f));
         g.drawText ("APOLLO", brand, juce::Justification::centred);
-        g.setGradientFill (ColourGradient (goldMid.withAlpha (0.0f), cx - 240.0f, 20.0f, goldMid.withAlpha (0.8f), cx - 80.0f, 20.0f, false)); g.fillRect (cx - 240.0f, 20.0f, 160.0f, 1.0f);
-        g.setGradientFill (ColourGradient (goldMid.withAlpha (0.8f), cx + 80.0f, 20.0f, goldMid.withAlpha (0.0f), cx + 240.0f, 20.0f, false)); g.fillRect (cx + 80.0f, 20.0f, 160.0f, 1.0f);
-        // :ARCHETYPE:
-        g.setColour (Colour (0xffe9dcc0)); g.setFont (display (17.0f, false, 0.36f));
-        g.drawText (":ARCHETYPE:", Rectangle<float> (cx - 200.0f, 38.0f, 400.0f, 22.0f), juce::Justification::centred);
-        // name
-        const auto title = Rectangle<float> (cx - 400.0f, 56.0f, 800.0f, 60.0f);
-        g.setFont (display (56.0f, false, 0.02f));
-        glowText (g, "RYAN CHASE", title, juce::Justification::centred, accent, 2.5f);
-        g.setColour (Colours::black.withAlpha (0.75f)); g.drawText ("RYAN CHASE", title.translated (0.0f, 3.0f), juce::Justification::centred);
-        g.setGradientFill (goldGrad (title.reduced (0.0f, 8.0f))); g.drawText ("RYAN CHASE", title, juce::Justification::centred);
-        // ornament rule with compass star
-        const float oy = 122.0f;
-        g.setGradientFill (ColourGradient (goldMid.withAlpha (0.0f), cx - 300.0f, oy, goldMid, cx - 20.0f, oy, false)); g.fillRect (cx - 300.0f, oy, 280.0f, 1.2f);
-        g.setGradientFill (ColourGradient (goldMid, cx + 20.0f, oy, goldMid.withAlpha (0.0f), cx + 300.0f, oy, false)); g.fillRect (cx + 20.0f, oy, 280.0f, 1.2f);
-        glow (g, { cx, oy }, 26.0f, Colour (0xfffff0c0), 0.45f);
-        Path star;
-        for (int i = 0; i < 8; ++i)
+        g.setGradientFill (ColourGradient (goldMid.withAlpha (0.0f), cx - 220.0f, 10.0f, goldMid.withAlpha (0.8f), cx - 64.0f, 10.0f, false)); g.fillRect (cx - 220.0f, 10.0f, 156.0f, 1.0f);
+        g.setGradientFill (ColourGradient (goldMid.withAlpha (0.8f), cx + 64.0f, 10.0f, goldMid.withAlpha (0.0f), cx + 220.0f, 10.0f, false)); g.fillRect (cx + 64.0f, 10.0f, 156.0f, 1.0f);
+        const auto& title = asset ("title_png");
+        if (title.isValid())
         {
-            const float a = (float) i * juce::MathConstants<float>::pi / 4.0f - juce::MathConstants<float>::halfPi;
-            const float rad = (i % 2 == 0) ? (i == 0 || i == 4 ? 14.0f : 9.0f) : 2.0f;
-            const PointF p (cx + std::cos (a) * rad, oy + std::sin (a) * rad);
-            if (i == 0) star.startNewSubPath (p); else star.lineTo (p);
+            const float th = 116.0f, tw = th * (float) title.getWidth() / (float) title.getHeight();
+            g.setImageResamplingQuality (Graphics::highResamplingQuality);
+            g.drawImage (title, Rectangle<float> (cx - tw * 0.5f, 16.0f, tw, th), juce::RectanglePlacement::stretchToFit);
         }
-        star.closeSubPath();
-        g.setGradientFill (goldGrad ({ cx - 14.0f, oy - 14.0f, 28.0f, 28.0f })); g.fillPath (star);
         // IO labels
         g.setColour (text.withAlpha (0.92f)); g.setFont (font (14.0f, W::Medium, 0.06f));
         g.drawText ("INPUT", 85, 112, 120, 18, juce::Justification::centred);
@@ -2332,40 +2434,32 @@ private:
 
     void stepPreset (int d)
     {
-        const int n = (int) ApolloAudioProcessor::getFactoryPresets().size();
-        choosePreset (((proc.getCurrentProgram() + d) % n + n) % n);
+        presetMgr.refresh();
+        const int n = (int) presetMgr.entries.size(); if (n == 0) return;
+        const int i = ((juce::jmax (0, presetMgr.current) + d) % n + n) % n;
+        if (presetMgr.load (i)) presetLoaded();
     }
-    void choosePreset (int i)
+    void presetLoaded()
     {
-        proc.setCurrentProgram (i);
-        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
-        presetName = juce::String (i + 1).paddedLeft ('0', 2) + " - " + fp[(size_t) i].name;
-        cab.refresh(); repaint (presetArea);
+        presetName = presetMgr.displayName();
+        cab.refresh();
+        juce::Timer::callAfterDelay (60, [safe = juce::Component::SafePointer<Content> (this)] { if (safe != nullptr) { safe->presetHash = safe->paramHash(); safe->repaint (safe->presetArea); } });
+        repaint (presetArea);
     }
-    void showPresetMenu()
+    double paramHash() const
     {
-        juce::PopupMenu m;
-        m.addSectionHeader ("FACTORY");
-        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
-        for (int i = 0; i < (int) fp.size(); ++i) m.addItem (i + 1, juce::String (i + 1).paddedLeft ('0', 2) + " - " + fp[(size_t) i].name, true, presetName.endsWith (fp[(size_t) i].name));
-        auto files = presetDir().findChildFiles (juce::File::findFiles, false, "*.apollo");
-        if (! files.isEmpty())
-        {
-            m.addSectionHeader ("USER");
-            for (int i = 0; i < files.size(); ++i) m.addItem (1000 + i, files[i].getFileNameWithoutExtension());
-        }
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (presetArea)).withMinimumWidth (presetArea.getWidth()),
-                         [this, files] (int r)
-                         {
-                             if (r >= 1000 && r - 1000 < files.size()) { if (proc.loadPresetFromFile (files[r - 1000])) { presetName = files[r - 1000].getFileNameWithoutExtension(); cab.refresh(); repaint (presetArea); } }
-                             else if (r > 0) choosePreset (r - 1);
-                         });
+        double h = 0.0; int n = 0;
+        for (auto* prm : proc.getParameters()) h += (double) prm->getValue() * (double) (++n * 7919 % 1009);
+        return h;
     }
+public:
+    void openBrowser() { browser.open(); browser.setVisible (true); browser.toFront (true); }
+    void closeBrowser() { browser.setVisible (false); }
+private:
     void showMoreMenu()
     {
         juce::PopupMenu m;
-        m.addItem (1, "Save preset...");
-        m.addItem (2, "Load preset file...");
+        m.addItem (1, "Presets...");
         m.addSeparator();
         m.addItem (3, "Settings...");
         m.addItem (4, "Check for updates");
@@ -2373,8 +2467,7 @@ private:
         m.addItem (5, juce::String ("Version ") + JucePlugin_VersionString, false, false);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&more), [this] (int r)
         {
-            if (r == 1) savePreset();
-            else if (r == 2) loadPreset();
+            if (r == 1) openBrowser();
             else if (r == 3) openSettings();
             else if (r == 4)
             {
@@ -2383,38 +2476,11 @@ private:
             }
         });
     }
-    void savePreset()
-    {
-        chooser = std::make_unique<juce::FileChooser> ("Save preset", presetDir().getChildFile ("My Preset.apollo"), "*.apollo");
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                              [this] (const juce::FileChooser& fc)
-                              {
-                                  auto f = fc.getResult(); if (f == juce::File()) return;
-                                  f = f.withFileExtension ("apollo");
-                                  if (proc.savePresetToFile (f)) { presetName = f.getFileNameWithoutExtension(); repaint (presetArea); }
-                              });
-    }
-    void loadPreset()
-    {
-        chooser = std::make_unique<juce::FileChooser> ("Load preset", presetDir(), "*.apollo");
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& fc)
-                              {
-                                  const auto f = fc.getResult();
-                                  if (f.existsAsFile() && proc.loadPresetFromFile (f)) { presetName = f.getFileNameWithoutExtension(); cab.refresh(); repaint (presetArea); }
-                              });
-    }
     void openSettings()
     {
         auto* top = getTopLevelComponent();
         juce::CallOutBox::launchAsynchronously (std::make_unique<SettingsPanel> (proc.apvts), top->getLocalArea (&more, more.getLocalBounds()), top);
     }
-    static juce::File presetDir()
-    {
-        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Apollo Trinity Presets");
-        d.createDirectory(); return d;
-    }
-
     ApolloAudioProcessor& proc;
     RigPage rig; PedalPage pedals; CabPage cab; EqPage eq; PedalPage fx;
     std::array<juce::Component*, 5> pages {}; std::array<Reflection*, 5> reflections {};
@@ -2424,6 +2490,7 @@ private:
     juce::TextButton installButton, dismissButton;
     apollo::Updater updater; apollo::Updater::Info update;
     TransposeControl transpose; TunerButton tunerButton; TunerPanel tuner;
+    PresetManager presetMgr; PresetBrowser browser; double presetHash = 0.0;
     bool bannerVisible = false, installing = false; float progress = 0.0f; juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     Rectangle<int> presetArea, inMeter, outMeter, ioText[2];
@@ -2462,4 +2529,5 @@ void ApolloAudioProcessorEditor::resized()
 
 void ApolloAudioProcessorEditor::timerCallback() { if (content != nullptr) content->tick(); }
 void ApolloAudioProcessorEditor::showTuner (bool on) { if (content != nullptr) content->setTuner (on); }
+void ApolloAudioProcessorEditor::showPresets (bool on) { if (content != nullptr) { if (on) content->openBrowser(); else content->closeBrowser(); } }
 void ApolloAudioProcessorEditor::showPage (int index) { if (content != nullptr) content->showPage (juce::jlimit (0, 4, index), false); }

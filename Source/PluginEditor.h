@@ -67,6 +67,7 @@ public:
     void resized() override;
     void showPage (int index);          // no animation; used by tests
     void showTuner (bool on);
+    void showPresets (bool on);
 
     static constexpr int baseW = 1280, baseH = 720;
 

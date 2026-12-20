@@ -33,6 +33,7 @@ int main (int argc, char** argv)
         };
         for (int page = 0; page < 5; ++page) { e->showPage (page); shot ("page" + juce::String (page)); }
         e->showPage (0); e->showTuner (true); proc.tunerActive.store (true); shot ("tuner"); e->showTuner (false);
+        e->showPresets (true); shot ("presets"); e->showPresets (false);
         for (int a = 1; a < 3; ++a)
         {
             auto* prm = proc.apvts.getParameter ("amp_type"); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a));
