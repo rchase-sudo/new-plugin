@@ -80,7 +80,8 @@ jobs:
           (cd "$root" && ditto -c -k --sequesterRsrc . "../out/ApolloTrinity-macOS.zip")
           # installer package: always installs to the fixed locations (not relocatable)
           pkgbuild --analyze --root "$root" comp.plist
-          i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" comp.plist; i=$((i+1)); done
+          i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" comp.plist >/dev/null 2>&1 || true; /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" comp.plist; i=$((i+1)); done
+          cat comp.plist
           mkdir -p scripts
           printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar >/dev/null 2>&1 || true\nexit 0\n' > scripts/postinstall
           chmod +x scripts/postinstall
