@@ -38,6 +38,9 @@ public:
         if (checked.exchange (true)) return;
         mode = Mode::check; startThread();
     }
+    /** Checks the server right now (the "Update" button / periodic check). onChecked reports the result. */
+    void checkNow() { if (isThreadRunning()) return; mode = Mode::check; startThread(); }
+    std::function<void (bool updateAvailable)> onChecked;           // message thread
     void install (const Info& info) { if (isThreadRunning()) return; target = info; mode = Mode::download; startThread(); }
 
     static int compare (const juce::String& a, const juce::String& b)
@@ -64,7 +67,8 @@ private:
     {
         auto stream = juce::URL (manifestUrl).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
                                                                     .withConnectionTimeoutMs (8000).withNumRedirectsToFollow (3));
-        if (stream == nullptr) return;
+        auto none = [this] { juce::MessageManager::callAsync ([this, a = alive] { if (*a && onChecked) onChecked (false); }); };
+        if (stream == nullptr) { none(); return; }
         const auto json = juce::JSON::parse (stream->readEntireStreamAsString());
         Info info;
         info.version = json.getProperty ("version", {}).toString();
@@ -78,9 +82,9 @@ private:
        #endif
         info.notes   = json.getProperty ("notes", {}).toString();
         const auto minimum = json.getProperty ("minimum", {}).toString();
-        if (! info.valid() || compare (current, info.version) >= 0) return;
+        if (! info.valid() || compare (current, info.version) >= 0) { none(); return; }
         info.required = minimum.isNotEmpty() && compare (current, minimum) < 0;
-        juce::MessageManager::callAsync ([this, info, a = alive] { cached() = info; if (! *a) return; if (onAvailable) onAvailable (info); });
+        juce::MessageManager::callAsync ([this, info, a = alive] { cached() = info; if (! *a) return; if (onAvailable) onAvailable (info); if (onChecked) onChecked (true); });
     }
 
     void runDownload()

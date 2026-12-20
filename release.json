@@ -1,1 +1,1 @@
-{"notes": "Fixes the iPad remote missing images and pedals on slower networks (hotspot, busy Wi-Fi). Shows the Mac's real network name. Runs on macOS 11 and later.", "minimum": ""}
+{"notes": "One-press UPDATE button in the header whenever a new version is out; the app checks for updates every 20 minutes while it runs.", "minimum": ""}

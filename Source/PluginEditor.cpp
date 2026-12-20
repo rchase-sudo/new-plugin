@@ -2216,7 +2216,15 @@ public:
         dismissButton.setButtonText ("LATER");
         dismissButton.onClick = [this] { bannerVisible = false; layoutUpdate(); repaint(); };
         addChildComponent (installButton); addChildComponent (dismissButton);
+        // always-visible one-press update button in the header once a new version is out
+        updateNowButton.setToggleState (true, juce::dontSendNotification);
+        updateNowButton.onClick = [this] { if (update.valid() && ! installing) startInstall(); };
+        addChildComponent (updateNowButton);
         updater.onAvailable = [this] (const apollo::Updater::Info& info) { update = info; bannerVisible = true; layoutUpdate(); repaint(); };
+        updater.onChecked = [this] (bool found)
+        {
+            if (installAfterCheck) { installAfterCheck = false; if (found) startInstall(); else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Apollo Trinity", juce::String ("You're on the latest version (") + JucePlugin_VersionString + ")."); }
+        };
         updater.onProgress = [this] (float p) { progress = p; repaint (bannerArea()); };
         updater.onInstallStarted = [this] (bool ok, const juce::String& msg)
         {
@@ -2283,6 +2291,7 @@ public:
             juce::Timer::callAfterDelay (80, [safe = juce::Component::SafePointer<Content> (this)] { if (safe != nullptr) { safe->presetHash = safe->paramHash(); safe->repaint (safe->presetArea); } });
         }
         if (++songTick % 3 == 0) repaint (songArea);
+        if (songTick % (30 * 60 * 20) == 0 && ! update.valid()) updater.checkNow();     // look for new versions every 20 minutes
         repaint (inMeter.expanded (3)); repaint (outMeter.expanded (3));
     }
 
@@ -2370,6 +2379,10 @@ private:
     void layoutUpdate()
     {
         const bool show = update.valid() && (bannerVisible || update.required) && ! installing;
+        updateNowButton.setVisible (update.valid() && ! update.required && ! installing);
+        updateNowButton.setButtonText ("UPDATE " + update.version);
+        updateNowButton.setBounds (918, 136, 112, 26);
+        updateNowButton.toFront (false);
         installButton.setVisible (show); dismissButton.setVisible (show && ! update.required);
         if (update.required)
         {
@@ -2506,7 +2519,7 @@ private:
         m.addItem (3, "Settings...");
         m.addItem (6, "iPad remote...");
         m.addItem (7, "Open song editor in browser");
-        m.addItem (4, "Check for updates");
+        m.addItem (4, update.valid() ? "Update to " + update.version + " now" : juce::String ("Check for updates and install"));
         m.addSeparator();
         m.addItem (5, juce::String ("Version ") + JucePlugin_VersionString, false, false);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&more), [this] (int r)
@@ -2524,8 +2537,9 @@ private:
             else if (r == 7) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
             else if (r == 4)
             {
-                if (update.valid()) { bannerVisible = true; layoutUpdate(); repaint(); }
-                else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Apollo Trinity", juce::String ("You're on the latest version (") + JucePlugin_VersionString + ").");
+                // one press: check the server now and install straight away if there's something newer
+                if (update.valid()) startInstall();
+                else { installAfterCheck = true; status = "Checking for updates..."; updater.checkNow(); }
             }
         });
     }
@@ -2545,6 +2559,7 @@ private:
     TransposeControl transpose; TunerButton tunerButton; TunerPanel tuner;
     PresetManager& presetMgr; PresetBrowser browser; int seenChange = -1, songTick = 0;
     Rectangle<int> songArea { 846, 30, 196, 70 }; double presetHash = 0.0;
+    juce::TextButton updateNowButton; bool installAfterCheck = false;
     bool bannerVisible = false, installing = false; float progress = 0.0f; juce::String status;
     std::unique_ptr<juce::FileChooser> chooser;
     Rectangle<int> presetArea, inMeter, outMeter, ioText[2];
