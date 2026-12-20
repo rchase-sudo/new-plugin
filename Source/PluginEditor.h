@@ -13,6 +13,8 @@ const juce::Colour accent   { 0xffe8b04a };     // Apollo gold
 
 enum class W { Light, Regular, Medium, SemiBold, Bold };
 juce::Font font (float height, W weight = W::Regular, float kerning = 0.0f);
+/** Roman display capitals (Cinzel). */
+juce::Font display (float height, bool bold = false, float kerning = 0.0f);
 
 class Look final : public juce::LookAndFeel_V4
 {
@@ -65,7 +67,7 @@ public:
     void resized() override;
     void showPage (int index);          // no animation; used by tests
 
-    static constexpr int baseW = 1120, baseH = 720;
+    static constexpr int baseW = 1280, baseH = 760;
 
 private:
     class Content;

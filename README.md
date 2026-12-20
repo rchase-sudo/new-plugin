@@ -6,9 +6,9 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 
 | Section | What it is |
 |---|---|
-| Recto | High-gain American head: four cascaded triode stages with a cold clipper, Mesa-value tone stack, 6L6 power stage without negative feedback |
-| Blues | 1x12 EL84 combo voicing: two stages into a Fender-value tone stack, third stage, soft power stage with sag |
-| Brit 800 | British master-volume head: 2203 topology (cold clipper, 470k/470pF divider), Marshall-value tone stack, EL34 power stage with presence |
+| Python | High-gain American head: four cascaded triode stages with a cold clipper, Mesa-value tone stack, 6L6 power stage without negative feedback |
+| Lyre | 1x12 EL84 combo voicing: two stages into a Fender-value tone stack, third stage, soft power stage with sag |
+| Helios | British master-volume head: 2203 topology (cold clipper, 470k/470pF divider), Marshall-value tone stack, EL34 power stage with presence |
 | Green Drive | Mid-hump overdrive, diodes in the op-amp feedback loop. Drive low + Level high tightens the Recto |
 | Gold Drive | Transparent overdrive: clean path blended with a germanium-clipped path |
 | Multi Voicer | Two harmony voices, -24 to +24 semitones each. Tracks best on single notes and simple intervals |
@@ -16,10 +16,10 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 
 ## Using it
 
-- **Signal chain bar** (bottom): click a block to open its page; click its light to bypass it. Click GATE to open settings.
-- **Knobs**: drag up/down, double-click to reset. Hover to see the value.
-- **EQ**: drag the points on the curve or use the faders.
-- **Settings** (gear, top right): guitar input channel, oversampling, noise gate.
+- **RIG** (home screen): all three heads, the cabinet and every pedal at once. Click a head to make it the active amp. Click a pedal's plate to stomp it on or off.
+- **AMP / PEDALS / CAB / EQ / FX** tabs: detail pages with every control.
+- **Knobs**: drag up/down, double-click to reset, hover to see the value.
+- **... menu** (next to the preset): save or load presets, and Settings (guitar input, oversampling, noise gate).
 
 ## Install
 
@@ -48,4 +48,4 @@ Offline DSP tests: configure with `-DAPOLLO_BUILD_TESTS=ON`, then see `tools/cha
 
 ## Licensing notes
 
-Interface font: Inter (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
+Interface fonts: Inter and Cinzel (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.

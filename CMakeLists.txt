@@ -36,7 +36,9 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/fonts/Inter-Regular.ttf
     Resources/fonts/Inter-Medium.ttf
     Resources/fonts/Inter-SemiBold.ttf
-    Resources/fonts/Inter-Bold.ttf)
+    Resources/fonts/Inter-Bold.ttf
+    Resources/fonts/Cinzel-Regular.ttf
+    Resources/fonts/Cinzel-Bold.ttf)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 

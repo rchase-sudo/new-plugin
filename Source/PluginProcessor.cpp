@@ -40,7 +40,7 @@ std::unique_ptr<juce::AudioParameterChoice> pc (const char* id, const char* name
     return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, c, def);
 }
 const char* const ampPrefix[3] { "rect", "blues", "brit" };
-const char* const ampNames[3]  { "Recto", "Blues", "Brit" };
+const char* const ampNames[3]  { "Python", "Lyre", "Helios" };
 }
 
 APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
@@ -65,7 +65,7 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
     l.add (pb ("od2_on", "Gold Drive", false), pf ("od2_gain", "Gold Drive Gain", 0.0f, 1.0f, 0.35f),
            pf ("od2_treble", "Gold Drive Treble", 0.0f, 1.0f, 0.5f), pf ("od2_level", "Gold Drive Level", 0.0f, 1.0f, 0.55f));
 
-    l.add (pb ("amp_on", "Amp", true), pc ("amp_type", "Amp Type", { "Recto", "Blues", "Brit 800" }, 0));
+    l.add (pb ("amp_on", "Amp", true), pc ("amp_type", "Amp Type", { "Python", "Lyre", "Helios" }, 0));
     const float defs[3][6] { { 0.55f, 0.45f, 0.45f, 0.58f, 0.5f, 0.5f }, { 0.32f, 0.5f, 0.55f, 0.55f, 0.5f, 0.5f }, { 0.55f, 0.5f, 0.62f, 0.6f, 0.5f, 0.5f } };
     const char* const kn[6] { "gain", "bass", "mid", "treble", "presence", "master" };
     const char* const kN[6] { "Gain", "Bass", "Mid", "Treble", "Presence", "Master" };
@@ -75,7 +75,7 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
                                                                 juce::String (ampNames[a]) + " " + kN[k],
                                                                 juce::NormalisableRange<float> (0.0f, 1.0f), defs[a][k], attrsFor ({})));
 
-    l.add (pb ("cab_on", "Cab", true), pc ("cab_type", "Cabinet", { "4x12 Recto V-Type", "1x12 Blues Open Back", "4x12 Brit Green", "User IR" }, 0),
+    l.add (pb ("cab_on", "Cab", true), pc ("cab_type", "Cabinet", { "4x12 Python", "1x12 Lyre Open Back", "4x12 Helios", "User IR" }, 0),
            pf ("cab_locut", "Cab Low Cut", 20.0f, 300.0f, 70.0f, "Hz", 90.0f), pf ("cab_hicut", "Cab High Cut", 2500.0f, 20000.0f, 12000.0f, "Hz", 8000.0f),
            pf ("cab_level", "Cab Level", -18.0f, 18.0f, 0.0f, "dB"));
 
@@ -96,16 +96,16 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
 const std::vector<FactoryPreset>& ApolloAudioProcessor::getFactoryPresets()
 {
     static const std::vector<FactoryPreset> presets {
-        { "Recto Rhythm",      { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.05f }, { "od1_level", 0.78f }, { "rect_gain", 0.55f },
+        { "Python Rhythm",      { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.05f }, { "od1_level", 0.78f }, { "rect_gain", 0.55f },
                                  { "rect_bass", 0.42f }, { "rect_mid", 0.42f }, { "rect_treble", 0.6f }, { "rev_on", 0 } } },
-        { "Recto Lead",        { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.2f }, { "od1_level", 0.75f }, { "rect_gain", 0.66f },
+        { "Python Lead",        { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.2f }, { "od1_level", 0.75f }, { "rect_gain", 0.66f },
                                  { "rect_mid", 0.6f }, { "rect_presence", 0.45f }, { "dly_on", 1 }, { "dly_mix", 0.22f }, { "rev_mix", 0.18f } } },
-        { "Brit Crunch",       { { "amp_type", 2 }, { "cab_level", 3.5f }, { "cab_type", 2 }, { "brit_gain", 0.45f }, { "gate_thresh", -64.0f }, { "rev_mix", 0.1f } } },
-        { "Brit Hot Rod Lead", { { "amp_type", 2 }, { "cab_level", -6.0f }, { "cab_type", 2 }, { "brit_gain", 0.78f }, { "od1_on", 1 }, { "od1_drive", 0.25f }, { "od1_level", 0.72f },
+        { "Helios Crunch",       { { "amp_type", 2 }, { "cab_level", 3.5f }, { "cab_type", 2 }, { "brit_gain", 0.45f }, { "gate_thresh", -64.0f }, { "rev_mix", 0.1f } } },
+        { "Helios Lead", { { "amp_type", 2 }, { "cab_level", -6.0f }, { "cab_type", 2 }, { "brit_gain", 0.78f }, { "od1_on", 1 }, { "od1_drive", 0.25f }, { "od1_level", 0.72f },
                                  { "dly_on", 1 }, { "dly_time", 420.0f }, { "dly_mix", 0.2f }, { "rev_mix", 0.16f } } },
-        { "Blues Clean",       { { "amp_type", 1 }, { "cab_level", 4.0f }, { "cab_type", 1 }, { "blues_gain", 0.3f }, { "comp_on", 1 }, { "comp_thresh", -22.0f }, { "comp_ratio", 3.0f },
+        { "Lyre Clean",       { { "amp_type", 1 }, { "cab_level", 4.0f }, { "cab_type", 1 }, { "blues_gain", 0.3f }, { "comp_on", 1 }, { "comp_thresh", -22.0f }, { "comp_ratio", 3.0f },
                                  { "gate_thresh", -70.0f }, { "rev_mix", 0.22f }, { "rev_decay", 2.2f } } },
-        { "Blues Breakup",     { { "amp_type", 1 }, { "cab_level", -5.0f }, { "cab_type", 1 }, { "blues_gain", 0.6f }, { "od2_on", 1 }, { "od2_gain", 0.3f }, { "od2_level", 0.55f },
+        { "Lyre Breakup",     { { "amp_type", 1 }, { "cab_level", -5.0f }, { "cab_type", 1 }, { "blues_gain", 0.6f }, { "od2_on", 1 }, { "od2_gain", 0.3f }, { "od2_level", 0.55f },
                                  { "gate_thresh", -66.0f }, { "rev_mix", 0.2f } } },
         { "Glass Chorus",      { { "amp_type", 1 }, { "cab_level", 6.0f }, { "cab_type", 1 }, { "blues_gain", 0.26f }, { "blues_treble", 0.62f }, { "comp_on", 1 }, { "cho_on", 1 },
                                  { "dly_on", 1 }, { "dly_time", 450.0f }, { "dly_mix", 0.2f }, { "dly_ping", 1 }, { "gate_thresh", -70.0f }, { "rev_mix", 0.28f }, { "rev_decay", 3.0f } } },
