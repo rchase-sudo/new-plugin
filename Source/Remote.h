@@ -2,6 +2,11 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include "BinaryData.h"
+#include <cerrno>
+#if ! JUCE_WINDOWS
+ #include <unistd.h>
+ #include <sys/socket.h>
+#endif
 
 class ApolloAudioProcessor;
 
@@ -32,7 +37,12 @@ public:
     static juce::StringArray addresses (int prt)
     {
         juce::StringArray out;
+       #if JUCE_WINDOWS
         auto host = juce::SystemStats::getComputerName().replaceCharacter (' ', '-');
+       #else
+        char hn[256] {}; ::gethostname (hn, sizeof (hn) - 1);    // the real Bonjour name, e.g. Emilys-MacBook-Pro.local
+        juce::String host (hn);
+       #endif
         if (host.isNotEmpty())
             out.add ("http://" + (host.endsWithIgnoreCase (".local") ? host : host + ".local") + ":" + juce::String (prt));
         for (auto& a : juce::IPAddress::getAllAddresses (false))
@@ -54,6 +64,10 @@ private:
             pool.addJob ([this, raw, a = alive]
             {
                 std::unique_ptr<juce::StreamingSocket> sock (raw);
+               #if ! JUCE_WINDOWS
+                if (const int sb = juce::SystemStats::getEnvironmentVariable ("APOLLO_TEST_SNDBUF", {}).getIntValue(); sb > 0)   // tests: mimic a small macOS send buffer
+                    ::setsockopt (sock->getRawSocketHandle(), SOL_SOCKET, SO_SNDBUF, &sb, sizeof (sb));
+               #endif
                 if (a->load()) handle (*sock, a);
             });
         }
@@ -104,12 +118,16 @@ private:
                             "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
         juce::MemoryBlock out (head.toRawUTF8(), head.getNumBytesAsUTF8());
         out.append (data, size);
-        size_t sent = 0;
+        // JUCE leaves the socket non-blocking after a read, so on a slow link (phone hotspot, busy Wi-Fi)
+        // send() fills the buffer and returns EAGAIN: wait until it's writable again instead of giving up.
+        size_t sent = 0; int stalls = 0;
         while (sent < out.getSize())
         {
-            const int n = s.write (static_cast<const char*> (out.getData()) + sent, (int) (out.getSize() - sent));
-            if (n <= 0) break;
-            sent += (size_t) n;
+            if (s.waitUntilReady (false, 1000) <= 0) { if (++stalls > 20) break; continue; }
+            const int n = s.write (static_cast<const char*> (out.getData()) + sent, (int) juce::jmin ((size_t) 65536, out.getSize() - sent));
+            if (n > 0) { sent += (size_t) n; stalls = 0; continue; }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) { if (++stalls > 2000) break; juce::Thread::sleep (2); continue; }
+            break;   // peer closed
         }
     }
 

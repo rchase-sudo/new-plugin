@@ -1,1 +1,1 @@
-{"notes": "Runs on macOS 11 Big Sur and later. Includes everything from 0.7.0: macOS, iPad remote, songs with sections, looping, Playback MIDI sync, spillover.", "minimum": ""}
+{"notes": "Fixes the iPad remote missing images and pedals on slower networks (hotspot, busy Wi-Fi). Shows the Mac's real network name. Runs on macOS 11 and later.", "minimum": ""}
