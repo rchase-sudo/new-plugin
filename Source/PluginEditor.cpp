@@ -80,6 +80,52 @@ struct Textures
 const Textures& tex() { static const Textures t; return t; }
 
 /** Artwork baked into the plugin (Resources/ui). */
+const juce::Image& asset (const char* resourceName);
+
+/** Worn cast-metal finish over a pedal face: grain, grime, scratches, pitting, bevel, chipped edges and sheen. */
+void wornMetal (Graphics& g, Rectangle<float> b, float radius, Colour hue, int seed, float strength = 1.0f)
+{
+    juce::Path face; face.addRoundedRectangle (b, radius);
+    juce::Graphics::ScopedSaveState ss (g);
+    g.reduceClipRegion (face);
+    const float ox = (float) ((seed * 137) % 512), oy = (float) ((seed * 271) % 512);
+    auto tile = [&] (const char* name, float alpha, float scale, float dx, float dy)
+    {
+        const auto& im = asset (name);
+        if (! im.isValid()) return;
+        juce::FillType ft (im, juce::AffineTransform::translation (-dx, -dy).scaled (scale).translated (b.getX(), b.getY()));
+        ft.setOpacity (alpha);
+        g.setFillType (ft); g.fillRect (b);
+    };
+    // two scales of grime so the pattern never reads as a tile
+    tile ("grime_dark_png",  0.42f * strength, 0.6f, ox, oy);
+    tile ("grime_dark_png",  0.18f * strength, 1.2f, oy, ox);
+    tile ("grime_light_png", 1.0f * strength, 0.6f, oy + 91.0f, ox + 53.0f);
+    tile ("grime_light_png", 0.5f * strength, 1.0f, ox + 17.0f, oy + 211.0f);
+    // soot collects toward the edges, centre catches the light
+    g.setGradientFill (ColourGradient (Colours::transparentBlack, b.getCentreX(), b.getCentreY() - b.getHeight() * 0.1f,
+                                       Colours::black.withAlpha (0.3f * strength), b.getX() - b.getWidth() * 0.08f, b.getY(), true));
+    g.fillRect (b);
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.14f * strength), b.getX(), b.getY(),
+                                       Colours::transparentWhite, b.getX() + b.getWidth() * 0.55f, b.getY() + b.getHeight() * 0.55f, false));
+    g.fillRect (b);
+    // chipped, polished edges: light grime concentrated in a ring along the border
+    {
+        juce::Graphics::ScopedSaveState ring (g);
+        juce::Path inner; inner.addRoundedRectangle (b.reduced (juce::jmax (4.0f, b.getWidth() * 0.035f)), radius * 0.7f);
+        inner.setUsingNonZeroWinding (false); inner.addRoundedRectangle (b, radius);
+        g.reduceClipRegion (inner);
+        tile ("grime_light_png", 0.6f * strength, 0.4f, ox * 0.5f, oy * 0.5f);
+        g.setColour (hue.withMultipliedSaturation (0.4f).brighter (0.6f).withAlpha (0.10f * strength)); g.fillRect (b);
+    }
+    // cast bevel
+    g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.45f * strength), b.getX(), b.getY(),
+                                       Colours::black.withAlpha (0.65f * strength), b.getRight(), b.getBottom(), false));
+    g.strokePath (face, juce::PathStrokeType (2.2f));
+    g.setColour (Colours::black.withAlpha (0.55f * strength));
+    g.drawRoundedRectangle (b.reduced (3.2f), radius - 2.0f, 1.0f);
+}
+
 const juce::Image& asset (const char* resourceName)
 {
     static std::map<juce::String, juce::Image> cache;
@@ -909,12 +955,14 @@ public:
             {
                 ag.setImageResamplingQuality (Graphics::highResamplingQuality);
                 ag.drawImage (asset (imgName), b, juce::RectanglePlacement::stretchToFit);
-                ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, b.getY() + b.getHeight() * 0.55f, Colours::black.withAlpha (0.45f), 0.0f, b.getBottom(), false));
+                wornMetal (ag, b.reduced (1.0f), 7.0f, hue, seed, 0.8f);
+                ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, b.getY() + b.getHeight() * 0.62f, Colours::black.withAlpha (0.35f), 0.0f, b.getBottom(), false));
                 ag.fillRoundedRectangle (b.reduced (4.0f), 5.0f);
             }
             else
             {
                 etched (ag, b, 7.0f, hue, seed, 0.8f);
+                wornMetal (ag, b, 7.0f, hue, seed, 0.8f);
                 for (auto pt : { b.getTopLeft().translated (8, 8), b.getTopRight().translated (-8, 8), b.getBottomLeft().translated (8, -8), b.getBottomRight().translated (-8, -8) })
                     screw (ag, pt.x, pt.y, 2.8f);
             }
@@ -980,6 +1028,13 @@ public:
                 ag.setGradientFill (chrome (j)); ag.fillRoundedRectangle (j, 2.0f);
             }
             etched (ag, b, 14.0f, colour, seed, 1.1f);
+            wornMetal (ag, b, 14.0f, colour, seed, 1.0f);
+            {   // enamel colour back over the wear, deepest in the middle like the plates
+                juce::Path face; face.addRoundedRectangle (b.reduced (3.0f), 12.0f);
+                ag.setGradientFill (ColourGradient (colour.withMultipliedSaturation (1.25f).darker (0.15f).withAlpha (0.2f), b.getCentreX(), b.getCentreY(),
+                                                    Colours::black.withAlpha (0.38f), b.getX() - b.getWidth() * 0.15f, b.getY(), true));
+                ag.fillPath (face);
+            }
             for (auto pt : { b.getTopLeft().translated (12, 12), b.getTopRight().translated (-12, 12), b.getBottomLeft().translated (12, -12), b.getBottomRight().translated (-12, -12) })
                 screw (ag, pt.x, pt.y, 3.4f);
             ag.setFont (display (title.length() > 7 ? 22.0f : 25.0f, true, 0.1f));

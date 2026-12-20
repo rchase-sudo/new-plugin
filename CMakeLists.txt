@@ -42,6 +42,8 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/fonts/GreatVibes-Regular.ttf
     Resources/ui/background.jpg
     Resources/ui/title.png
+    Resources/ui/grime_dark.png
+    Resources/ui/grime_light.png
     Resources/ui/amp_cathedral.png
     Resources/ui/amp_riot.png
     Resources/ui/amp_soloist.png
