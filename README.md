@@ -6,9 +6,9 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 
 | Section | What it is |
 |---|---|
-| Python | High-gain American head: four cascaded triode stages with a cold clipper, Mesa-value tone stack, 6L6 power stage without negative feedback |
-| Lyre | 1x12 EL84 combo voicing: two stages into a Fender-value tone stack, third stage, soft power stage with sag |
-| Helios | British master-volume head: 2203 topology (cold clipper, 470k/470pF divider), Marshall-value tone stack, EL34 power stage with presence |
+| Riot | High-gain American head: four cascaded triode stages with a cold clipper, Mesa-value tone stack, 6L6 power stage without negative feedback |
+| Soloist | 1x12 EL84 combo voicing: two stages into a Fender-value tone stack, third stage, soft power stage with sag |
+| Cathedral | British master-volume head: 2203 topology (cold clipper, 470k/470pF divider), Marshall-value tone stack, EL34 power stage with presence |
 | Green Drive | Mid-hump overdrive, diodes in the op-amp feedback loop. Drive low + Level high tightens the Recto |
 | Gold Drive | Transparent overdrive: clean path blended with a germanium-clipped path |
 | Multi Voicer | Two harmony voices, -24 to +24 semitones each. Tracks best on single notes and simple intervals |
@@ -23,9 +23,13 @@ Guitar amp suite by Apollo Development LLC. Windows standalone app + VST3 plugin
 
 ## Install
 
-1. Unzip.
-2. **Standalone:** run `Apollo Trinity.exe`.
-3. **Plugin:** copy the `Apollo Trinity.vst3` folder to `C:\Program Files\Common Files\VST3\` and rescan in your DAW.
+Run `ApolloTrinity-Setup-x.y.z.exe` (from the repo's Releases). It installs the standalone app and the VST3 plugin (`C:\Program Files\Common Files\VST3\`). Rescan plugins in your DAW.
+
+## Updates
+
+The app checks for a new version each time it opens. When one is out, a bar appears at the top: **Install update** downloads the installer, checks it, and runs it. If a release is marked as required, the app stays locked until it's updated.
+
+Releases are published by tagging `vX.Y.Z` (must match the version in `CMakeLists.txt`). CI builds the installer and force-pushes it with `latest.json` to the `trinity-updates` branch. Set `minimum` in `release.json` to force everyone below that version to update.
 
 ## Audio setup (standalone)
 
@@ -48,4 +52,4 @@ Offline DSP tests: configure with `-DAPOLLO_BUILD_TESTS=ON`, then see `tools/cha
 
 ## Licensing notes
 
-Interface fonts: Inter and Cinzel (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
+Interface fonts: Inter, Cinzel and Great Vibes (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
