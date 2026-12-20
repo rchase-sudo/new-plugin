@@ -17,6 +17,9 @@ juce::AudioParameterFloatAttributes attrsFor (const juce::String& unit)
             .withStringFromValueFunction ([] (float v, int) { return juce::String (v * 10.0f, 1); })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() / 10.0f; });
     const int decimals = (unit == "Hz" || unit == "ms" || unit == "st") ? 0 : (unit == "s" ? 2 : 1);
+    if (unit == "%") return juce::AudioParameterFloatAttributes().withLabel (unit)
+        .withStringFromValueFunction ([] (float v, int) { return juce::String (v, v >= 99.95f ? 0 : 1) + "%"; })
+        .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); });
     return juce::AudioParameterFloatAttributes()
         .withLabel (unit)
         .withStringFromValueFunction ([decimals, unit] (float v, int)
@@ -40,7 +43,7 @@ std::unique_ptr<juce::AudioParameterChoice> pc (const char* id, const char* name
     return std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, c, def);
 }
 const char* const ampPrefix[3] { "rect", "blues", "brit" };
-const char* const ampNames[3]  { "Python", "Lyre", "Helios" };
+const char* const ampNames[3]  { "Riot", "Soloist", "Cathedral" };
 }
 
 APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
@@ -65,7 +68,7 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
     l.add (pb ("od2_on", "Gold Drive", false), pf ("od2_gain", "Gold Drive Gain", 0.0f, 1.0f, 0.35f),
            pf ("od2_treble", "Gold Drive Treble", 0.0f, 1.0f, 0.5f), pf ("od2_level", "Gold Drive Level", 0.0f, 1.0f, 0.55f));
 
-    l.add (pb ("amp_on", "Amp", true), pc ("amp_type", "Amp Type", { "Python", "Lyre", "Helios" }, 0));
+    l.add (pb ("amp_on", "Amp", true), pc ("amp_type", "Amp Type", { "Riot", "Soloist", "Cathedral" }, 0));
     const float defs[3][6] { { 0.55f, 0.45f, 0.45f, 0.58f, 0.5f, 0.5f }, { 0.32f, 0.5f, 0.55f, 0.55f, 0.5f, 0.5f }, { 0.55f, 0.5f, 0.62f, 0.6f, 0.5f, 0.5f } };
     const char* const kn[6] { "gain", "bass", "mid", "treble", "presence", "master" };
     const char* const kN[6] { "Gain", "Bass", "Mid", "Treble", "Presence", "Master" };
@@ -75,9 +78,12 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
                                                                 juce::String (ampNames[a]) + " " + kN[k],
                                                                 juce::NormalisableRange<float> (0.0f, 1.0f), defs[a][k], attrsFor ({})));
 
-    l.add (pb ("cab_on", "Cab", true), pc ("cab_type", "Cabinet", { "4x12 Python", "1x12 Lyre Open Back", "4x12 Helios", "User IR" }, 0),
+    l.add (pb ("cab_on", "Cab", true), pc ("cab_type", "Cabinet", { "4x12 Riot", "1x12 Soloist Open Back", "4x12 Cathedral", "User IR" }, 0),
            pf ("cab_locut", "Cab Low Cut", 20.0f, 300.0f, 70.0f, "Hz", 90.0f), pf ("cab_hicut", "Cab High Cut", 2500.0f, 20000.0f, 12000.0f, "Hz", 8000.0f),
            pf ("cab_level", "Cab Level", -18.0f, 18.0f, 0.0f, "dB"));
+    l.add (pc ("cab_mic_a", "Mic A", { "Dynamic", "Dynamic Off-Axis", "Ribbon", "Condenser" }, 0),
+           pc ("cab_mic_b", "Mic B", { "Dynamic", "Dynamic Off-Axis", "Ribbon", "Condenser" }, 3),
+           pf ("cab_mic_mix", "Mic Mix", 0.0f, 100.0f, 30.0f, "%"), pf ("cab_room", "Room", 0.0f, 100.0f, 12.0f, "%"));
 
     l.add (pb ("eq_on", "EQ", false));
     for (int i = 0; i < GraphicEQ::numBands; ++i)
@@ -96,16 +102,16 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
 const std::vector<FactoryPreset>& ApolloAudioProcessor::getFactoryPresets()
 {
     static const std::vector<FactoryPreset> presets {
-        { "Python Rhythm",      { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.05f }, { "od1_level", 0.78f }, { "rect_gain", 0.55f },
+        { "Riot Rhythm",      { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.05f }, { "od1_level", 0.78f }, { "rect_gain", 0.55f },
                                  { "rect_bass", 0.42f }, { "rect_mid", 0.42f }, { "rect_treble", 0.6f }, { "rev_on", 0 } } },
-        { "Python Lead",        { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.2f }, { "od1_level", 0.75f }, { "rect_gain", 0.66f },
+        { "Riot Lead",        { { "amp_type", 0 }, { "cab_type", 0 }, { "od1_on", 1 }, { "od1_drive", 0.2f }, { "od1_level", 0.75f }, { "rect_gain", 0.66f },
                                  { "rect_mid", 0.6f }, { "rect_presence", 0.45f }, { "dly_on", 1 }, { "dly_mix", 0.22f }, { "rev_mix", 0.18f } } },
-        { "Helios Crunch",       { { "amp_type", 2 }, { "cab_level", 3.5f }, { "cab_type", 2 }, { "brit_gain", 0.45f }, { "gate_thresh", -64.0f }, { "rev_mix", 0.1f } } },
-        { "Helios Lead", { { "amp_type", 2 }, { "cab_level", -6.0f }, { "cab_type", 2 }, { "brit_gain", 0.78f }, { "od1_on", 1 }, { "od1_drive", 0.25f }, { "od1_level", 0.72f },
+        { "Cathedral Crunch",       { { "amp_type", 2 }, { "cab_level", 3.5f }, { "cab_type", 2 }, { "brit_gain", 0.45f }, { "gate_thresh", -64.0f }, { "rev_mix", 0.1f } } },
+        { "Cathedral Lead", { { "amp_type", 2 }, { "cab_level", -6.0f }, { "cab_type", 2 }, { "brit_gain", 0.78f }, { "od1_on", 1 }, { "od1_drive", 0.25f }, { "od1_level", 0.72f },
                                  { "dly_on", 1 }, { "dly_time", 420.0f }, { "dly_mix", 0.2f }, { "rev_mix", 0.16f } } },
-        { "Lyre Clean",       { { "amp_type", 1 }, { "cab_level", 4.0f }, { "cab_type", 1 }, { "blues_gain", 0.3f }, { "comp_on", 1 }, { "comp_thresh", -22.0f }, { "comp_ratio", 3.0f },
+        { "Soloist Clean",       { { "amp_type", 1 }, { "cab_level", 4.0f }, { "cab_type", 1 }, { "blues_gain", 0.3f }, { "comp_on", 1 }, { "comp_thresh", -22.0f }, { "comp_ratio", 3.0f },
                                  { "gate_thresh", -70.0f }, { "rev_mix", 0.22f }, { "rev_decay", 2.2f } } },
-        { "Lyre Breakup",     { { "amp_type", 1 }, { "cab_level", -5.0f }, { "cab_type", 1 }, { "blues_gain", 0.6f }, { "od2_on", 1 }, { "od2_gain", 0.3f }, { "od2_level", 0.55f },
+        { "Soloist Breakup",     { { "amp_type", 1 }, { "cab_level", -5.0f }, { "cab_type", 1 }, { "blues_gain", 0.6f }, { "od2_on", 1 }, { "od2_gain", 0.3f }, { "od2_level", 0.55f },
                                  { "gate_thresh", -66.0f }, { "rev_mix", 0.2f } } },
         { "Glass Chorus",      { { "amp_type", 1 }, { "cab_level", 6.0f }, { "cab_type", 1 }, { "blues_gain", 0.26f }, { "blues_treble", 0.62f }, { "comp_on", 1 }, { "cho_on", 1 },
                                  { "dly_on", 1 }, { "dly_time", 450.0f }, { "dly_mix", 0.2f }, { "dly_ping", 1 }, { "gate_thresh", -70.0f }, { "rev_mix", 0.28f }, { "rev_decay", 3.0f } } },
@@ -152,6 +158,11 @@ void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     gate.prepare (fs); voicer.prepare (fs); comp.prepare (fs); eq.prepare (fs);
     chorus.prepare (fs); delay.prepare (fs); reverb.prepare (fs);
     cabLoCut.reset(); cabHiCut.reset();
+    micType = { -1, -1 };
+    for (auto& chain : micEq) for (auto& b : chain) b.reset();
+    micMix.prepare (fs, 40.0f); roomMix.prepare (fs, 40.0f);
+    micMix.snap (0.01f * p ("cab_mic_mix")); roomMix.snap (0.01f * p ("cab_room"));
+    room.prepare (fs); room.set (0.45f, 0.42f, 1.0f);
     inGain.prepare (fs); outGain.prepare (fs); cabLevel.prepare (fs);
     inGain.snap (dbToGain (p ("in_gain"))); outGain.snap (dbToGain (p ("out_gain"))); cabLevel.snap (dbToGain (p ("cab_level")));
 
@@ -209,6 +220,23 @@ juce::String ApolloAudioProcessor::getUserIRName() const
 {
     const juce::ScopedLock sl (irLock);
     return userIR.existsAsFile() ? userIR.getFileNameWithoutExtension() : juce::String ("No IR loaded");
+}
+
+void ApolloAudioProcessor::setMic (int slot, int type)
+{
+    auto& c = micEq[(size_t) slot];
+    micType[(size_t) slot] = type;
+    switch (type)
+    {
+        case 1:  // dynamic, off-axis: softer top
+            c[0].setHighpass (80.0, 0.7, fs); c[1].setPeak (2800.0, 1.0, 1.5, fs); c[2].setHighShelf (4200.0, -5.0, fs); c[3].setLowpass (9500.0, 0.7, fs); break;
+        case 2:  // ribbon: warm, rolled off
+            c[0].setLowShelf (160.0, 2.5, fs); c[1].setPeak (900.0, 0.8, 0.8, fs); c[2].setHighShelf (3000.0, -6.0, fs); c[3].setLowpass (8500.0, 0.7, fs); break;
+        case 3:  // condenser: full and airy
+            c[0].setLowShelf (120.0, 1.0, fs); c[1].setPeak (450.0, 1.0, -1.0, fs); c[2].setPeak (9000.0, 0.8, 2.5, fs); c[3].setLowpass (17000.0, 0.7, fs); break;
+        default: // dynamic, on-axis: tight lows, presence bite
+            c[0].setHighpass (70.0, 0.7, fs); c[1].setPeak (400.0, 1.0, -1.0, fs); c[2].setPeak (5200.0, 1.0, 4.0, fs); c[3].setLowpass (11500.0, 0.7, fs); break;
+    }
 }
 
 //==============================================================================
@@ -281,6 +309,8 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
     if (cabType != requestedCab.load()) { requestedCab.store (cabType); triggerAsyncUpdate(); }
     cabLoCut.setHighpass (p ("cab_locut"), 0.7071, fs);
     cabHiCut.setLowpass (p ("cab_hicut"), 0.7071, fs);
+    for (int m = 0; m < 2; ++m) { const int t = (int) p (m == 0 ? "cab_mic_a" : "cab_mic_b"); if (t != micType[(size_t) m]) setMic (m, t); }
+    micMix.set (0.01f * p ("cab_mic_mix")); roomMix.set (0.01f * p ("cab_room"));
 
     for (int i = 0; i < GraphicEQ::numBands; ++i)
     {
@@ -334,7 +364,18 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         juce::dsp::AudioBlock<float> block (chans, 1, (size_t) n);
         cab.process (juce::dsp::ProcessContextReplacing<float> (block));
         for (int i = 0; i < n; ++i)
-            mono[i] = (float) cabHiCut.process (cabLoCut.process (mono[i])) * kCabMakeup * cabLevel.next();
+        {
+            const double x = cabHiCut.process (cabLoCut.process (mono[i]));
+            double a = x, b = x;
+            for (auto& f : micEq[0]) a = f.process (a);
+            for (auto& f : micEq[1]) b = f.process (b);
+            const float mm = micMix.next();
+            float y = (float) ((1.0 - mm) * a + mm * b);
+            float rl = y, rr = y;
+            room.process (y, y, rl, rr);                          // wet-only ambience
+            y += roomMix.next() * 0.55f * (0.5f * (rl + rr) - y);
+            mono[i] = y * kCabMakeup * cabLevel.next();
+        }
     }
     else if (ampOn)
         for (int i = 0; i < n; ++i) mono[i] *= 0.35f;      // raw amp output is much hotter without a speaker

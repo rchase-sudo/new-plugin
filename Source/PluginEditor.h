@@ -67,7 +67,7 @@ public:
     void resized() override;
     void showPage (int index);          // no animation; used by tests
 
-    static constexpr int baseW = 1280, baseH = 760;
+    static constexpr int baseW = 1280, baseH = 720;
 
 private:
     class Content;

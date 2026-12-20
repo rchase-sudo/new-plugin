@@ -1,8 +1,13 @@
 name: Build Windows
 
+# Every push to main: test build (zip under Releases as build-N).
+# A tag vX.Y.Z: also builds the installer and publishes it to the over-the-air update channel
+# (branch "trinity-updates": latest.json + installer, force-pushed so the repo stays small).
+
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -34,8 +39,51 @@ jobs:
           name: ApolloTrinity-Windows
           path: dist
 
-      - name: Publish download
+      - name: Publish test build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "build-${{ github.run_number }}" ApolloTrinity-Windows.zip --title "Apollo Trinity build ${{ github.run_number }}" --notes "Automated Windows build (standalone + VST3)." --prerelease
+
+      - name: Build installer
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          $cm = (Select-String -Path CMakeLists.txt -Pattern 'project\(ApolloTrinity VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          if ($cm -ne $v) { throw "Tag v$v does not match the CMakeLists.txt version $cm" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$v" installer\ApolloTrinity.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - name: Publish update
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          $exe = "dist-installer\ApolloTrinity-Setup-$v.exe"
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $meta = Get-Content release.json -Raw | ConvertFrom-Json
+          $manifest = [ordered]@{
+            version = $v
+            url     = "https://raw.githubusercontent.com/${{ github.repository }}/trinity-updates/ApolloTrinity-Setup-$v.exe"
+            sha256  = $sha
+            notes   = $meta.notes
+            minimum = $meta.minimum
+          }
+          New-Item -ItemType Directory upd | Out-Null
+          Copy-Item $exe upd\
+          $manifest | ConvertTo-Json | Set-Content upd\latest.json -Encoding utf8
+          Push-Location upd
+          git init -q -b trinity-updates
+          git config user.name "Apollo Release"
+          git config user.email "rchase@apollodevelopment.io"
+          git add -A
+          git commit -q -m "Apollo Trinity $v"
+          git push -f "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git" trinity-updates
+          Pop-Location
+          gh release create "v$v" $exe ApolloTrinity-Windows.zip --title "Apollo Trinity $v" --notes "$($meta.notes)"

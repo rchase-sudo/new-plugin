@@ -78,6 +78,11 @@ private:
     apollo::Delay delay;
     apollo::Reverb reverb;
     apollo::Biquad cabLoCut, cabHiCut;
+    std::array<std::array<apollo::Biquad, 4>, 2> micEq;     // mic A / mic B voicing
+    std::array<int, 2> micType { -1, -1 };
+    apollo::Smooth micMix, roomMix;
+    apollo::Reverb room;
+    void setMic (int slot, int type);
     apollo::Smooth inGain, outGain, cabLevel;
     std::array<apollo::Smooth, 6> ampSmooth;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversamplers[2];

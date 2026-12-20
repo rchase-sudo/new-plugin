@@ -30,11 +30,11 @@ int main (int argc, char** argv)
             juce::FileOutputStream os (dir.getChildFile (name + ".png")); os.setPosition (0); os.truncate();
             juce::PNGImageFormat().writeImageToStream (img, os);
         };
-        for (int page = 0; page < 6; ++page) { e->showPage (page); shot ("page" + juce::String (page)); }
+        for (int page = 0; page < 5; ++page) { e->showPage (page); shot ("page" + juce::String (page)); }
         for (int a = 1; a < 3; ++a)
         {
             auto* prm = proc.apvts.getParameter ("amp_type"); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a));
-            e->showPage (0); shot ("rig" + juce::String (a)); e->showPage (1); shot ("amp" + juce::String (a));
+            e->showPage (0); shot ("rig" + juce::String (a));
         }
         return 0;
     }
