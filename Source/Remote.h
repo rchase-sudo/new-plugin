@@ -60,7 +60,7 @@ public:
         juce::StringArray numeric;
         for (auto& ip : ips) numeric.add ("http://" + ip + ":" + juce::String (prt));
        #if JUCE_WINDOWS
-        out.insertArray (0, numeric);      // Windows doesn't reliably answer .local names: lead with the number
+        numeric.addArray (out); out = numeric;      // Windows doesn't reliably answer .local names: lead with the number
        #else
         out.addArray (numeric);
        #endif
