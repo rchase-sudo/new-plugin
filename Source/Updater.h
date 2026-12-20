@@ -41,6 +41,7 @@ public:
     /** Checks the server right now (the "Update" button / periodic check). onChecked reports the result. */
     void checkNow() { if (isThreadRunning()) return; mode = Mode::check; startThread(); }
     std::function<void (bool updateAvailable)> onChecked;           // message thread
+    std::atomic<bool> lastCheckFailed { false };                    // the server couldn't be reached
     void install (const Info& info) { if (isThreadRunning()) return; target = info; mode = Mode::download; startThread(); }
 
     static int compare (const juce::String& a, const juce::String& b)
@@ -65,10 +66,14 @@ private:
 
     void runCheck()
     {
-        auto stream = juce::URL (manifestUrl).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                                                                    .withConnectionTimeoutMs (8000).withNumRedirectsToFollow (3));
+        // never use a cached copy: GitHub's CDN and the OS both cache this file for minutes otherwise
+        const auto url = juce::String (manifestUrl) + "?t=" + juce::String (juce::Time::currentTimeMillis());
+        auto stream = juce::URL (url).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                                                             .withExtraHeaders ("Cache-Control: no-cache\r\nPragma: no-cache")
+                                                             .withConnectionTimeoutMs (8000).withNumRedirectsToFollow (3));
         auto none = [this] { juce::MessageManager::callAsync ([this, a = alive] { if (*a && onChecked) onChecked (false); }); };
-        if (stream == nullptr) { none(); return; }
+        if (stream == nullptr) { lastCheckFailed = true; none(); return; }
+        lastCheckFailed = false;
         const auto json = juce::JSON::parse (stream->readEntireStreamAsString());
         Info info;
         info.version = json.getProperty ("version", {}).toString();

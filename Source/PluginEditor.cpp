@@ -2223,7 +2223,7 @@ public:
         updater.onAvailable = [this] (const apollo::Updater::Info& info) { update = info; bannerVisible = true; layoutUpdate(); repaint(); };
         updater.onChecked = [this] (bool found)
         {
-            if (installAfterCheck) { installAfterCheck = false; if (found) startInstall(); else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Apollo Trinity", juce::String ("You're on the latest version (") + JucePlugin_VersionString + ")."); }
+            if (installAfterCheck) { installAfterCheck = false; if (found) startInstall(); else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Apollo Trinity", updater.lastCheckFailed.load() ? juce::String ("Couldn't reach the update server. Check the internet connection and try again.") : juce::String ("You're on the latest version (") + JucePlugin_VersionString + ")."); }
         };
         updater.onProgress = [this] (float p) { progress = p; repaint (bannerArea()); };
         updater.onInstallStarted = [this] (bool ok, const juce::String& msg)

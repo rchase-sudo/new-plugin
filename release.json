@@ -1,1 +1,1 @@
-{"notes": "iPad remote fixes: the installer now lets the remote through the Mac and Windows firewalls automatically (updates no longer block it), and the Mac no longer naps the app in the background.", "minimum": ""}
+{"notes": "Update checks always see the newest version (no more stale \"up to date\" from cached files). Includes the 0.7.4 firewall fixes for the iPad remote.", "minimum": ""}
