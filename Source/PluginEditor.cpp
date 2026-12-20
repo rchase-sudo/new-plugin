@@ -82,6 +82,13 @@ const Textures& tex() { static const Textures t; return t; }
 /** Artwork baked into the plugin (Resources/ui). */
 const juce::Image& asset (const char* resourceName);
 
+/** The seven pedal enclosures from the artwork, in board order. */
+const juce::Image& pedalArt (int index)
+{
+    static const char* const names[7] { "tall_green_png", "tall_blue_png", "tall_red_png", "tall_gold_png", "tall_blue2_png", "tall_orange_png", "tall_purple_png" };
+    return asset (names[juce::jlimit (0, 6, index)]);
+}
+
 /** Worn cast-metal finish over a pedal face: grain, grime, scratches, pitting, bevel, chipped edges and sheen. */
 void wornMetal (Graphics& g, Rectangle<float> b, float radius, Colour hue, int seed, float strength = 1.0f)
 {
@@ -653,6 +660,7 @@ void Look::drawToggleButton (Graphics& g, juce::ToggleButton& b, bool highlighte
     const Colour col = b.findColour (juce::ToggleButton::tickColourId);
     const juce::String style = b.getProperties().getWithDefault ("style", "switch").toString();
     const auto c = r.getCentre();
+    if (style == "ghost") return;
 
     if (style == "foot")
     {
@@ -951,11 +959,16 @@ public:
             Graphics ag (art);
             const auto b = getLocalBounds().toFloat().reduced (2.0f);
             shadow (ag, b, 7.0f, 12, 5, 0.7f);
-            if (imgName != nullptr && asset (imgName).isValid())
+            if (const auto& tall = pedalArt (seed - 101); tall.isValid())
             {
+                // the middle of the enclosure's face, between the side jacks
                 ag.setImageResamplingQuality (Graphics::highResamplingQuality);
-                ag.drawImage (asset (imgName), b, juce::RectanglePlacement::stretchToFit);
-                wornMetal (ag, b.reduced (1.0f), 7.0f, hue, seed, 0.8f);
+                const int sx = tall.getWidth() * 8 / 100, sw = tall.getWidth() - 2 * sx;
+                const int sh = juce::roundToInt ((float) sw * b.getHeight() / b.getWidth()), sy = tall.getHeight() * 16 / 100;
+                juce::Path clip; clip.addRoundedRectangle (b, 7.0f);
+                { juce::Graphics::ScopedSaveState ss (ag); ag.reduceClipRegion (clip);
+                  ag.drawImage (tall, (int) b.getX(), (int) b.getY(), (int) b.getWidth(), (int) b.getHeight(), sx, sy, sw, sh); }
+                wornMetal (ag, b.reduced (1.0f), 7.0f, hue, seed, 0.35f);
                 ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, b.getY() + b.getHeight() * 0.62f, Colours::black.withAlpha (0.35f), 0.0f, b.getBottom(), false));
                 ag.fillRoundedRectangle (b.reduced (4.0f), 5.0f);
             }
@@ -1002,90 +1015,94 @@ public:
     {
         for (auto& k : ks)
         {
-            auto* kn = knobs.add (new Knob (s, k.first, k.second, "pedal"));
-            kn->setStyle ("pedal", Colours::white.withAlpha (0.88f));
+            auto* kn = knobs.add (new Knob (s, k.first, k.second, "img"));
+            kn->setStyle ("img", Colours::white.withAlpha (0.92f));
             addAndMakeVisible (kn);
         }
-        foot.getProperties().set ("style", "foot");
+        foot.getProperties().set ("style", "ghost");
+        foot.setMouseCursor (juce::MouseCursor::PointingHandCursor);
         foot.onStateChange = [this] { repaint(); };
         addAndMakeVisible (foot);
         footAttachment = std::make_unique<APVTS::ButtonAttachment> (s, onParam, foot);
     }
     void paint (Graphics& g) override
     {
-        const auto b = body.toFloat();
         const bool on = foot.getToggleState();
-        if (! art.isValid() || art.getWidth() != getWidth())
+        const auto& im = pedalArt (artIndex());
+        if (! art.isValid() || art.getWidth() != getWidth() || art.getHeight() != getHeight())
         {
             art = juce::Image (juce::Image::ARGB, getWidth(), getHeight(), true);
             Graphics ag (art);
-            ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.8f), b.getCentreX(), b.getBottom(), Colours::transparentBlack, b.getCentreX() + b.getWidth() * 0.6f, b.getBottom(), true));
-            ag.fillEllipse (b.getX() - 10.0f, b.getBottom() - 8.0f, b.getWidth() + 20.0f, 16.0f);
-            shadow (ag, b, 14.0f, 18, 8, 0.6f);
-            for (float jx : { b.getX() - 6.0f, b.getRight() - 3.0f })
+            const auto b = artRect.toFloat();
+            ag.setGradientFill (ColourGradient (Colours::black.withAlpha (0.85f), b.getCentreX(), b.getBottom(), Colours::transparentBlack, b.getCentreX() + b.getWidth() * 0.7f, b.getBottom(), true));
+            ag.fillEllipse (b.getX() - 14.0f, b.getBottom() - 10.0f, b.getWidth() + 28.0f, 20.0f);
+            shadow (ag, b.reduced (6.0f, 2.0f), 10.0f, 22, 10, 0.75f);
+            ag.setImageResamplingQuality (Graphics::highResamplingQuality);
+            ag.drawImage (im, b, juce::RectanglePlacement::stretchToFit);
+            // smoked glass behind the controls so the labels read over the tracery
+            for (auto& row : knobRows)
             {
-                const Rectangle<float> j (jx, b.getY() + 60.0f, 9.0f, 24.0f);
-                ag.setGradientFill (chrome (j)); ag.fillRoundedRectangle (j, 2.0f);
+                const auto rr = row.toFloat().expanded (6.0f, 2.0f);
+                ag.setColour (Colours::black.withAlpha (0.42f)); ag.fillRoundedRectangle (rr, 9.0f);
+                ag.setColour (colour.withAlpha (0.35f)); ag.drawRoundedRectangle (rr, 9.0f, 1.0f);
             }
-            etched (ag, b, 14.0f, colour, seed, 1.1f);
-            wornMetal (ag, b, 14.0f, colour, seed, 1.0f);
-            {   // enamel colour back over the wear, deepest in the middle like the plates
-                juce::Path face; face.addRoundedRectangle (b.reduced (3.0f), 12.0f);
-                ag.setGradientFill (ColourGradient (colour.withMultipliedSaturation (1.25f).darker (0.15f).withAlpha (0.2f), b.getCentreX(), b.getCentreY(),
-                                                    Colours::black.withAlpha (0.38f), b.getX() - b.getWidth() * 0.15f, b.getY(), true));
-                ag.fillPath (face);
-            }
-            for (auto pt : { b.getTopLeft().translated (12, 12), b.getTopRight().translated (-12, 12), b.getBottomLeft().translated (12, -12), b.getBottomRight().translated (-12, -12) })
-                screw (ag, pt.x, pt.y, 3.4f);
-            ag.setFont (display (title.length() > 7 ? 22.0f : 25.0f, true, 0.1f));
-            glowText (ag, title, nameArea.withHeight (30).toFloat(), juce::Justification::centred, colour, 2.0f);
-            ag.setColour (Colours::white); ag.drawText (title, nameArea.withHeight (30), juce::Justification::centred);
-            const auto subR = nameArea.withTrimmedTop (31).withHeight (13);
-            ag.setColour (Colours::white.withAlpha (0.6f)); ag.setFont (font (8.0f, W::SemiBold, 0.36f));
-            ag.drawText (subtitle, subR, juce::Justification::centred);
-            ag.setColour (Colours::white.withAlpha (0.38f)); ag.setFont (font (7.5f, W::SemiBold, 0.2f));
-            ag.drawText (modelNo, Rectangle<float> (b.getRight() - 70.0f, b.getBottom() - 26.0f, 50.0f, 12.0f), juce::Justification::centredRight);
-            ag.drawText ("APOLLO", Rectangle<float> (b.getX() + 20.0f, b.getBottom() - 26.0f, 60.0f, 12.0f), juce::Justification::centredLeft);
+            // name plate under the enclosure
+            ag.setFont (display (title.length() > 7 ? 21.0f : 24.0f, true, 0.1f));
+            glowText (ag, title, nameArea.withHeight (28).toFloat(), juce::Justification::centred, colour, 2.0f);
+            ag.setColour (Colours::white); ag.drawText (title, nameArea.withHeight (28), juce::Justification::centred);
+            ag.setColour (Colours::white.withAlpha (0.55f)); ag.setFont (font (8.0f, W::SemiBold, 0.36f));
+            ag.drawText (subtitle + "   " + modelNo, nameArea.withTrimmedTop (28).withHeight (13), juce::Justification::centred);
         }
         g.drawImageAt (art, 0, 0);
-        led (g, ledPos, 4.2f, colour.brighter (0.4f), on);
+        led (g, ledPos, 4.4f, colour.brighter (0.4f), on);
     }
     void paintOverChildren (Graphics& g) override
     {
-        if (! foot.getToggleState()) { g.setColour (Colours::black.withAlpha (0.25f)); g.fillRoundedRectangle (body.toFloat(), 14.0f); }
+        if (foot.isDown()) { g.setColour (Colours::black.withAlpha (0.25f)); g.fillEllipse (foot.getBounds().toFloat().reduced (6.0f)); }
+        if (! foot.getToggleState())
+        {
+            g.setColour (Colours::black.withAlpha (0.3f));
+            g.drawImage (pedalArt (artIndex()), artRect.toFloat(), juce::RectanglePlacement::stretchToFit, true);
+        }
     }
     void resized() override
     {
-        body = getLocalBounds().reduced (8, 0).withTrimmedTop (2).withTrimmedBottom (10);
-        auto r = body.reduced (14, 0);
-        r.removeFromTop (22);
+        const auto& im = pedalArt (artIndex());
+        nameArea = getLocalBounds().removeFromBottom (44);
+        auto area = getLocalBounds().withTrimmedBottom (48).withTrimmedTop (2);
+        const float aspect = im.isValid() ? (float) im.getWidth() / (float) im.getHeight() : 0.5f;
+        const int h = juce::jmin (area.getHeight(), juce::roundToInt ((float) area.getWidth() / aspect));
+        artRect = area.withSizeKeepingCentre (juce::roundToInt ((float) h * aspect), h).withY (area.getY());
+        body = artRect;
+        const auto at = [this] (float fx, float fy) { return juce::Point<int> (artRect.getX() + juce::roundToInt (fx * (float) artRect.getWidth()), artRect.getY() + juce::roundToInt (fy * (float) artRect.getHeight())); };
+        // the art's footswitch becomes the bypass switch
+        const int fs = juce::roundToInt ((float) artRect.getWidth() * 0.34f);
+        foot.setBounds (Rectangle<int> (fs, fs).withCentre (at (0.48f, 0.835f)));
+        ledPos = at (0.48f, 0.72f).toFloat();
+        // knobs across the upper face
         const int rows = (knobs.size() + perRow - 1) / perRow;
-        const int rowH = rows > 1 ? 70 : 82;
-        auto kr = r.removeFromTop (rows * rowH);
+        const int rowH = 58;
+        auto kr = Rectangle<int> (artRect.getX() + artRect.getWidth() / 10, at (0, 0.075f).y, artRect.getWidth() * 8 / 10, rows * rowH + (rows - 1) * 8);
+        knobRows.clear();
         int i = 0;
         for (int row = 0; row < rows; ++row)
         {
-            auto rr = kr.removeFromTop (rowH);
+            auto rr = kr.removeFromTop (rowH); kr.removeFromTop (8);
             const int inRow = juce::jmin (perRow, knobs.size() - i);
-            const int cw = juce::jmin (rows > 1 ? 62 : 68, rr.getWidth() / inRow);
+            const int cw = juce::jmin (54, rr.getWidth() / inRow);
             rr = rr.withSizeKeepingCentre (cw * inRow, rr.getHeight());
+            knobRows.add (rr);
             for (int k = 0; k < inRow; ++k, ++i) knobs[i]->setBounds (rr.removeFromLeft (cw).reduced (2, 1));
         }
-        auto bottom = body.reduced (14, 0);
-        bottom.removeFromBottom (26);
-        foot.setBounds (bottom.removeFromBottom (64).withSizeKeepingCentre (80, 80));
-        bottom.removeFromBottom (2);
-        ledPos = { (float) body.getCentreX(), (float) bottom.removeFromBottom (12).getCentreY() };
-        bottom.removeFromBottom (10);
-        nameArea = bottom.removeFromBottom (44);
-        extraArea = Rectangle<int> (r.getX(), r.getY(), r.getWidth(), nameArea.getY() - r.getY()).reduced (0, 2);
+        extraArea = Rectangle<int> (artRect.getX() + 10, kr.getY() + 4, artRect.getWidth() - 20, 28);
         art = {};
     }
     Rectangle<int> extraArea;
 protected:
     juce::String title, subtitle, modelNo; Colour colour; int perRow, seed;
     juce::OwnedArray<Knob> knobs; juce::ToggleButton foot; std::unique_ptr<APVTS::ButtonAttachment> footAttachment;
-    Rectangle<int> body, nameArea; PointF ledPos; juce::Image art;
+    Rectangle<int> body, nameArea, artRect; PointF ledPos; juce::Image art; juce::Array<Rectangle<int>> knobRows;
+    int artIndex() const { return modelNo.fromLastOccurrenceOf ("-", false, false).getIntValue() - 1; }
 };
 
 class DelayPedal final : public Pedal
@@ -1110,8 +1127,9 @@ public:
     void resized() override
     {
         Pedal::resized();
-        auto r = extraArea.withSizeKeepingCentre (juce::jmin (extraArea.getWidth(), 180), 24);
-        ping.setBounds (r.removeFromLeft (124)); tap.setBounds (r.withTrimmedLeft (6));
+        auto r = extraArea.withSizeKeepingCentre (juce::jmin (extraArea.getWidth(), 164), 24);
+        knobRows.add (r);
+        ping.setBounds (r.removeFromLeft (112)); tap.setBounds (r.withTrimmedLeft (4).reduced (0, 2));
     }
 private:
     APVTS& state; juce::ToggleButton ping; std::unique_ptr<APVTS::ButtonAttachment> pingAttachment; juce::TextButton tap; double lastTap = 0.0;
@@ -1119,7 +1137,7 @@ private:
 
 struct PedalBoard final : public juce::Component
 {
-    juce::OwnedArray<Pedal> items; int pedalW = 222, gap = 22;
+    juce::OwnedArray<Pedal> items; int pedalW = 200, gap = 40;
     void add (Pedal* p) { addAndMakeVisible (items.add (p)); }
     void resized() override
     {
@@ -1141,7 +1159,7 @@ public:
     void paint (Graphics& g) override { drawFloor (g, getLocalBounds(), board.getBottom() - 10, tint); }
     void resized() override
     {
-        board.setBounds (0, 226, getWidth(), 362);
+        board.setBounds (0, 218, getWidth(), 384);
         refl.setBounds (0, board.getBottom() - 10, getWidth(), 100);
     }
     PedalBoard board; Reflection refl;
