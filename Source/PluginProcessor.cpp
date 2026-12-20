@@ -3,6 +3,10 @@
 #include "BinaryData.h"
 #include "Remote.h"
 
+#if JUCE_MAC
+namespace apollo { void preventAppNap(); }
+#endif
+
 using APVTS = juce::AudioProcessorValueTreeState;
 using namespace apollo;
 
@@ -135,6 +139,9 @@ ApolloAudioProcessor::ApolloAudioProcessor()
     {
         remote = std::make_unique<RemoteServer> (*this);
         remote->start();
+       #if JUCE_MAC
+        apollo::preventAppNap();
+       #endif
     }
 }
 

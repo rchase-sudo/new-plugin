@@ -92,7 +92,22 @@ jobs:
           i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" comp.plist >/dev/null 2>&1 || true; /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" comp.plist; i=$((i+1)); done
           cat comp.plist
           mkdir -p scripts
-          printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar >/dev/null 2>&1 || true\nexit 0\n' > scripts/postinstall
+          cat > scripts/postinstall <<'EOS'
+          #!/bin/sh
+          # refresh the AU cache, and let the iPad remote through the macOS firewall
+          # (the firewall remembers apps by signature, so every update needs re-allowing)
+          killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
+          FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+          APP="/Applications/Apollo Trinity.app"
+          if [ -x "$FW" ]; then
+            "$FW" --remove "$APP" >/dev/null 2>&1 || true
+            "$FW" --add "$APP" >/dev/null 2>&1 || true
+            "$FW" --unblockapp "$APP" >/dev/null 2>&1 || true
+          fi
+          exit 0
+          EOS
+          sed -i '' 's/^          //' scripts/postinstall
+          cat scripts/postinstall
           chmod +x scripts/postinstall
           pkgbuild --root "$root" --component-plist comp.plist --scripts scripts --identifier io.apollodevelopment.trinity --version "$v" --install-location / "out/ApolloTrinity-$v.pkg"
           ls -la out

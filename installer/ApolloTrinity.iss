@@ -39,4 +39,10 @@ Name: "{group}\Apollo Trinity"; Filename: "{app}\Apollo Trinity.exe"
 Name: "{autodesktop}\Apollo Trinity"; Filename: "{app}\Apollo Trinity.exe"; Tasks: desktopicon
 
 [Run]
+; let the iPad remote through Windows Firewall (private and public networks, so phone hotspots work too)
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote"""; Flags: runhidden; StatusMsg: "Allowing the iPad remote through the firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Apollo Trinity Remote"" dir=in action=allow program=""{app}\Apollo Trinity.exe"" enable=yes profile=any protocol=TCP localport=8320-8329"; Flags: runhidden
 Filename: "{app}\Apollo Trinity.exe"; Description: "Launch Apollo Trinity"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote"""; Flags: runhidden; RunOnceId: "RemoveFirewallRule"

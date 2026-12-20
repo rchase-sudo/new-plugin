@@ -1,1 +1,1 @@
-{"notes": "One-press UPDATE button in the header whenever a new version is out; the app checks for updates every 20 minutes while it runs.", "minimum": ""}
+{"notes": "iPad remote fixes: the installer now lets the remote through the Mac and Windows firewalls automatically (updates no longer block it), and the Mac no longer naps the app in the background.", "minimum": ""}

@@ -5,7 +5,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 if(NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 endif()
-project(ApolloTrinity VERSION 0.7.3 LANGUAGES C CXX)
+project(ApolloTrinity VERSION 0.7.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,9 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/web/remote.html)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+if(APPLE)
+    target_sources(ApolloTrinity PRIVATE Source/MacSupport.mm)
+endif()
 
 target_compile_definitions(ApolloTrinity PUBLIC
     JUCE_WEB_BROWSER=0
