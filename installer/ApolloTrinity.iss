@@ -40,9 +40,15 @@ Name: "{autodesktop}\Apollo Trinity"; Filename: "{app}\Apollo Trinity.exe"; Task
 
 [Run]
 ; let the iPad remote through Windows Firewall (private and public networks, so phone hotspots work too)
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote"""; Flags: runhidden; StatusMsg: "Allowing the iPad remote through the firewall..."
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Apollo Trinity Remote"" dir=in action=allow program=""{app}\Apollo Trinity.exe"" enable=yes profile=any protocol=TCP localport=8320-8329"; Flags: runhidden
+; first remove every rule for the app, including the BLOCK rules Windows creates if its "Allow access" prompt was cancelled
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=all program=""{app}\Apollo Trinity.exe"""; Flags: runhidden; StatusMsg: "Allowing the iPad remote through the firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote Ports"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Apollo Trinity Remote"" dir=in action=allow program=""{app}\Apollo Trinity.exe"" enable=yes profile=any"; Flags: runhidden
+; the remote's ports for any program, so it also works when Trinity runs as a plugin inside a DAW
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Apollo Trinity Remote Ports"" dir=in action=allow protocol=TCP localport=8320-8329 enable=yes profile=any"; Flags: runhidden
 Filename: "{app}\Apollo Trinity.exe"; Description: "Launch Apollo Trinity"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote"""; Flags: runhidden; RunOnceId: "RemoveFirewallRule"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Apollo Trinity Remote Ports"""; Flags: runhidden; RunOnceId: "RemoveFirewallPorts"

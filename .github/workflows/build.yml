@@ -19,10 +19,24 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Configure
-        run: cmake -B build -A x64
+        run: cmake -B build -A x64 -DAPOLLO_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel --target ApolloTrinity_Standalone ApolloTrinity_VST3 ApolloRender
+
+      - name: Test iPad remote server on Windows
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse build -Filter ApolloRender.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList "serve","45" -PassThru -RedirectStandardOutput serve.log
+          Start-Sleep 6
+          Get-Content serve.log
+          $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254*" } | Select-Object -First 1).IPAddress
+          python tools/remote_test.py 127.0.0.1
+          if ($LASTEXITCODE -ne 0) { throw "remote test failed (loopback)" }
+          python tools/remote_test.py $ip
+          if ($LASTEXITCODE -ne 0) { throw "remote test failed ($ip)" }
+          Stop-Process $p.Id -ErrorAction SilentlyContinue
 
       - name: Package
         shell: pwsh

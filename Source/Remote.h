@@ -126,7 +126,7 @@ private:
             if (s.waitUntilReady (false, 1000) <= 0) { if (++stalls > 20) break; continue; }
             const int n = s.write (static_cast<const char*> (out.getData()) + sent, (int) juce::jmin ((size_t) 65536, out.getSize() - sent));
             if (n > 0) { sent += (size_t) n; stalls = 0; continue; }
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) { if (++stalls > 2000) break; juce::Thread::sleep (2); continue; }
+            if (n < 0) { if (++stalls > 2000) break; juce::Thread::sleep (2); continue; }   // would block (errno / WSAEWOULDBLOCK): retry
             break;   // peer closed
         }
     }
