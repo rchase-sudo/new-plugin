@@ -2479,7 +2479,7 @@ private:
                 g.drawText ("IPAD REMOTE", r.withHeight (14.0f), juce::Justification::centredLeft);
                 g.setColour (text.withAlpha (0.75f)); g.setFont (font (11.0f, W::Medium));
                 auto addr = RemoteServer::addresses (prt);
-                for (int i = 0; i < juce::jmin (2, addr.size()); ++i)
+                for (int i = 0; i < juce::jmin (3, addr.size()); ++i)
                     g.drawText (addr[i].fromFirstOccurrenceOf ("//", false, false), r.withTrimmedTop (16.0f + 15.0f * (float) i).withHeight (14.0f), juce::Justification::centredLeft);
             }
             return;

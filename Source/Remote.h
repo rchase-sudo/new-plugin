@@ -45,9 +45,25 @@ public:
        #endif
         if (host.isNotEmpty())
             out.add ("http://" + (host.endsWithIgnoreCase (".local") ? host : host + ".local") + ":" + juce::String (prt));
+        // Wi-Fi / hotspot addresses first; virtual adapters (Hyper-V, WSL, Docker, VPNs) usually sit in 172.16-31 and go last
+        auto rank = [] (const juce::String& ip)
+        {
+            if (ip.startsWith ("192.168.")) return 0;
+            if (ip.startsWith ("172.20.10.")) return 1;   // iPhone hotspot
+            if (ip.startsWith ("10.")) return 2;
+            return 3;
+        };
+        juce::StringArray ips;
         for (auto& a : juce::IPAddress::getAllAddresses (false))
-            if (a != juce::IPAddress::local() && ! a.toString().startsWith ("169.254"))
-                out.add ("http://" + a.toString() + ":" + juce::String (prt));
+            if (a != juce::IPAddress::local() && ! a.toString().startsWith ("169.254")) ips.add (a.toString());
+        std::stable_sort (ips.begin(), ips.end(), [&] (const juce::String& x, const juce::String& y) { return rank (x) < rank (y); });
+        juce::StringArray numeric;
+        for (auto& ip : ips) numeric.add ("http://" + ip + ":" + juce::String (prt));
+       #if JUCE_WINDOWS
+        out.insertArray (0, numeric);      // Windows doesn't reliably answer .local names: lead with the number
+       #else
+        out.addArray (numeric);
+       #endif
         return out;
     }
 
