@@ -1,0 +1,11 @@
+{
+  "version": "0.8.1",
+  "url": "https://raw.githubusercontent.com/rchase-sudo/new-plugin/trinity-updates/ApolloTrinity-Setup-0.8.1.exe",
+  "sha256": "b4c614909e58e300d1b46a3f06bbee2778b694b314a39fcc6669c217b4190508",
+  "mac": {
+    "url": "https://raw.githubusercontent.com/rchase-sudo/new-plugin/trinity-updates/ApolloTrinity-0.8.1.pkg",
+    "sha256": "4397c1615561cfa2e372dac098eb0bdaa85322285e62066960dae60fbda9ad18"
+  },
+  "notes": "The tuner now works from the iPad: tap TUNER at the top of the remote page.",
+  "minimum": ""
+}
