@@ -40,7 +40,8 @@ const juce::Image& asset (const char* name)
 const char* artFor (const juce::String& id)
 {
     if (id == "riot") return "amp_riot_png";
-    if (id == "cathedral" || id == "ember") return "amp_cathedral_png";
+    if (id == "cathedral") return "amp_cathedral_png";
+    if (id == "ember") return "amp_ember_png";
     if (id == "soloist") return "amp_soloist_png";
     if (id == "cab") return "cab_png";
     if (id == "green" || id == "harmony" || id == "octaver") return "tall_green_png";
@@ -232,21 +233,25 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     {
         setLookAndFeel (&look);
         setOpaque (true);
-        for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &seriesBtn, &parallelBtn, &tunerBtn, &menuBtn, &updateBtn, &tDown, &tUp, &removeBtn, &bypassBtn, &replaceBtn, &tapBtn, &irBtn })
+        for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &seriesBtn, &parallelBtn, &dualBtn, &tunerBtn, &menuBtn, &updateBtn, &tDown, &tUp, &removeBtn, &bypassBtn, &replaceBtn, &tapBtn, &irBtn })
             addAndMakeVisible (b);
+        dualBtn.setButtonText ("2 + 2"); dualBtn.setTooltip ("Two rigs side by side: A into B, blended with C into D");
+        dualBtn.onClick = [this] { proc.setRouting (Chain::dual); rebuild(); };
         tapBtn.setButtonText ("TAP"); tapBtn.onClick = [this] { proc.tapTempo(); repaint (860, 76, 130, 32); };
         tapBtn.setTriggeredOnMouseDown (true);
         irBtn.setButtonText ("LOAD IR..."); irBtn.setVisible (false);
         irBtn.onClick = [this]
         {
             if (selRow < 0) return;
-            chooser = std::make_unique<juce::FileChooser> ("Load an impulse response", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.wav;*.aif;*.aiff");
+            auto* blk = proc.chain().at (selRow, selCol); if (blk == nullptr) return;
+            const bool isNam = blk->fileKind() == "nam";
+            chooser = std::make_unique<juce::FileChooser> (isNam ? "Load a NAM capture" : "Load an impulse response", Block::userFolder (blk->fileKind()), isNam ? "*.nam" : "*.wav;*.aif;*.aiff");
             const int r = selRow, c = selCol;
-            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, r, c] (const juce::FileChooser& fc)
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, r, c, isNam] (const juce::FileChooser& fc)
             {
                 const auto f = fc.getResult(); if (! f.existsAsFile()) return;
                 proc.setBlockFile (r, c, f.getFullPathName());
-                if (auto* b = proc.chain().at (r, c)) b->set (0, (float) CabBlock::userCab);
+                if (auto* b = proc.chain().at (r, c); b != nullptr && ! isNam) b->set (0, (float) CabBlock::userCab);
                 rebuild();
             });
         };
@@ -302,15 +307,16 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     //==========================================================================
     // Layout constants
     static constexpr int W = 1280, H = 800;
-    static constexpr int slotW = 128, slotH = 104, gapX = 18, gridX = (W - (8 * slotW + 7 * gapX)) / 2, rowY0 = 182, rowY1 = 322;
+    static constexpr int slotW = 128, slotH = 60, gapX = 18, gridX = (W - (8 * slotW + 7 * gapX)) / 2, rowTop = 164, rowPitch = 72;
+    static int rowY (int r) { return rowTop + r * rowPitch; }
     static constexpr int sceneY = 122, sceneH = 30, sceneGap = 8, sceneW = (8 * slotW + 7 * gapX - 7 * sceneGap) / 8;
     Rectangle<int> sceneRect (int i) const { return { gridX + i * (sceneW + sceneGap), sceneY, sceneW, sceneH }; }
     int sceneAt (juce::Point<int> p) const { for (int i = 0; i < Block::numScenes; ++i) if (sceneRect (i).contains (p)) return i; return -1; }
     Rectangle<int> tempoRect() const { return { 920, 80, 62, 24 }; }
-    Rectangle<int> slotRect (int r, int c) const { return { gridX + c * (slotW + gapX), r == 0 ? rowY0 : rowY1, slotW, slotH }; }
+    Rectangle<int> slotRect (int r, int c) const { return { gridX + c * (slotW + gapX), rowY (r), slotW, slotH }; }
     std::pair<int, int> slotAt (juce::Point<int> p) const
     {
-        for (int r = 0; r < Chain::rows; ++r) for (int c = 0; c < Chain::cols; ++c) if (slotRect (r, c).expanded (gapX / 2, 10).contains (p)) return { r, c };
+        for (int r = 0; r < Chain::rows; ++r) for (int c = 0; c < Chain::cols; ++c) if (slotRect (r, c).expanded (gapX / 2, 6).contains (p)) return { r, c };
         return { -1, -1 };
     }
     Rectangle<int> panelArea() const { return { 16, 452, W - 32, H - 452 - 14 }; }
@@ -319,7 +325,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     {
         prevBtn.setBounds (418, 26, 32, 44); nextBtn.setBounds (830, 26, 32, 44);
         saveBtn.setBounds (872, 26, 70, 20); menuBtn.setBounds (W - 58, 14, 42, 26);
-        seriesBtn.setBounds (456, 80, 90, 24); parallelBtn.setBounds (548, 80, 90, 24);
+        seriesBtn.setBounds (456, 80, 62, 24); parallelBtn.setBounds (520, 80, 76, 24); dualBtn.setBounds (598, 80, 54, 24);
         tunerBtn.setBounds (656, 80, 74, 24); tDown.setBounds (742, 80, 26, 24); tUp.setBounds (836, 80, 26, 24);
         updateBtn.setBounds (872, 50, 110, 20);
         tapBtn.setBounds (872, 80, 44, 24);
@@ -328,7 +334,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         bypassBtn.setBounds (pa.getX() + 20, pa.getBottom() - 44, 86, 28);
         replaceBtn.setBounds (pa.getX() + 112, pa.getBottom() - 44, 116, 28);
         removeBtn.setBounds (pa.getX() + 234, pa.getBottom() - 44, 64, 28);
-        irBtn.setBounds (pa.getX() + 20, pa.getBottom() - 78, 120, 26);
+        irBtn.setBounds (pa.getX() + 20, pa.getBottom() - 78, 278, 26);
         layoutControls();
         if (overlay != nullptr) overlay->setBounds (getLocalBounds());
     }
@@ -457,41 +463,65 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     void paintGrid (Graphics& g)
     {
         auto& ch = proc.chain();
-        const bool par = ch.routing.load() == Chain::parallel;
-        const float yA = rowY0 + slotH * 0.5f, yB = rowY1 + slotH * 0.5f;
+        const int mode = ch.routing.load();
+        auto yRow = [] (int r) { return (float) rowY (r) + slotH * 0.5f; };
         const float xIn = 24.0f, xOut = (float) W - 24.0f, xA0 = (float) gridX, xEnd = (float) (gridX + 8 * slotW + 7 * gapX);
-        // wires
-        g.setColour (Colour (0x55c9a24a));
+        const float busL = xIn + 14.0f, busR = xOut - 14.0f, loopR = xEnd + 16.0f, loopL = xA0 - 16.0f;
         juce::Path wire;
-        wire.startNewSubPath (xIn, yA); wire.lineTo (xEnd, yA);
-        if (par)
+        // rows r0..r1 in series: each row runs left to right, returns along the gap underneath, then feeds the next row
+        auto snake = [&] (int r0, int r1, float xStart)
         {
-            wire.startNewSubPath (xIn + 14, yA); wire.quadraticTo (xIn + 14, yB, xA0 - 4, yB); wire.lineTo (xEnd, yB);
-            wire.startNewSubPath (xEnd, yB); wire.quadraticTo (xOut - 14, yB, xOut - 14, yA); wire.startNewSubPath (xEnd, yA); wire.lineTo (xOut, yA);
+            wire.startNewSubPath (xStart, yRow (r0)); wire.lineTo (xEnd, yRow (r0));
+            for (int r = r0; r < r1; ++r)
+            {
+                const float ym = (float) rowY (r) + slotH + 6.0f;
+                wire.quadraticTo (loopR, yRow (r), loopR, (yRow (r) + ym) * 0.5f); wire.quadraticTo (loopR, ym, xEnd, ym);
+                wire.lineTo (xA0, ym);
+                wire.quadraticTo (loopL, ym, loopL, (ym + yRow (r + 1)) * 0.5f); wire.quadraticTo (loopL, yRow (r + 1), xA0, yRow (r + 1));
+                wire.lineTo (xEnd, yRow (r + 1));
+            }
+        };
+        float yOut = yRow (0);
+        if (mode == Chain::series)
+        {
+            int last = 0; for (int r = 0; r < Chain::rows; ++r) if (ch.rowUsed (r)) last = r;
+            snake (0, last, xIn);
+            wire.lineTo (xOut, yRow (last)); yOut = yRow (last);
         }
         else
         {
-            // A runs left to right, returns along the gap between the rows, then B runs left to right into OUT
-            const float yMid = (float) (rowY0 + slotH + 12);
-            wire.startNewSubPath (xEnd, yA); wire.quadraticTo (xOut - 12, yA, xOut - 12, (yA + yMid) * 0.5f);
-            wire.quadraticTo (xOut - 12, yMid, xEnd, yMid);
-            wire.lineTo (xA0, yMid);
-            wire.quadraticTo (xIn + 12, yMid, xIn + 12, (yMid + yB) * 0.5f);
-            wire.quadraticTo (xIn + 12, yB, xA0, yB);
-            wire.lineTo (xOut, yB);
+            // lanes side by side between a split on the left and a mix on the right
+            const int step = mode == Chain::dual ? 2 : 1, lanes = Chain::numLanes (mode);
+            float yMin = yRow (0), yMaxL = yRow (0), yMaxR = yRow (0); bool any = false;
+            for (int k = 0; k < lanes; ++k)
+            {
+                if (! ch.laneUsed (mode, k)) continue;
+                any = true;
+                const int r0 = k * step, r1 = step == 2 && ch.rowUsed (r0 + 1) ? r0 + 1 : r0;
+                snake (r0, r1, busL); wire.lineTo (busR, yRow (r1));
+                yMaxL = std::max (yMaxL, yRow (r0)); yMaxR = std::max (yMaxR, yRow (r1));
+            }
+            if (! any) { wire.startNewSubPath (busL, yRow (0)); wire.lineTo (busR, yRow (0)); }
+            wire.startNewSubPath (xIn, yRow (0)); wire.lineTo (busL, yRow (0)); wire.lineTo (busL, yMaxL);
+            wire.startNewSubPath (busR, yMin); wire.lineTo (busR, yMaxR);
+            wire.startNewSubPath (busR, yRow (0)); wire.lineTo (xOut, yRow (0));
         }
+        g.setColour (Colour (0x55c9a24a));
         g.strokePath (wire, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         auto jack = [&] (float x, float y, const char* label)
         {
             g.setColour (ui::gold); g.fillEllipse (x - 7, y - 7, 14, 14);
             g.setColour (ui::bg); g.fillEllipse (x - 3, y - 3, 6, 6);
             g.setColour (ui::dim); g.setFont (ui::font (9.0f, "InterSemiBold_ttf", 0.2f));
-            g.drawText (label, (int) x - 30, (int) y - 26, 60, 12, juce::Justification::centred);
+            g.drawText (label, (int) x - 30, (int) y - 22, 60, 12, juce::Justification::centred);
         };
-        jack (xIn, yA, "IN"); jack (xOut, par ? yA : yB, "OUT");
-        g.setColour (ui::dim); g.setFont (ui::font (10.0f, "InterBold_ttf", 0.3f));
-        g.drawText (par ? "ROW A" : "ROW A  >", gridX, rowY0 - 22, 120, 14, juce::Justification::left);
-        g.drawText (par ? "ROW B" : "ROW B  >", gridX + 8 * slotW + 7 * gapX - 120, rowY1 - 18, 120, 14, juce::Justification::right);
+        jack (xIn, yRow (0), "IN"); jack (xOut, yOut, "OUT");
+        g.setFont (ui::font (10.0f, "InterBold_ttf"));
+        for (int r = 0; r < Chain::rows; ++r)
+        {
+            g.setColour (ch.rowUsed (r) ? ui::gold.withAlpha (0.8f) : ui::faint);
+            g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + r)), 2, rowY (r) + slotH - 14, 14, 12, juce::Justification::centred);
+        }
 
         for (int r = 0; r < Chain::rows; ++r)
             for (int c = 0; c < Chain::cols; ++c)
@@ -532,20 +562,20 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         g.fillRoundedRectangle (f, 12.0f);
         g.setColour (selected ? ui::gold : col.withAlpha (on ? 0.7f : 0.25f)); g.drawRoundedRectangle (f, 12.0f, selected ? 2.0f : 1.0f);
         // top: category + LED
-        g.setColour (on ? col.brighter (0.4f) : ui::faint); g.setFont (ui::font (9.0f, "InterBold_ttf", 0.22f));
-        g.drawText (juce::String (categoryName (b.info.category)).toUpperCase(), f.reduced (10.0f, 8.0f).removeFromTop (12.0f), juce::Justification::left);
-        ui::led (g, { f.getRight() - 14.0f, f.getY() + 14.0f }, 4.0f, col, on);
-        // name
-        g.setColour (on ? Colours::white : ui::dim); g.setFont (ui::font (15.0f, "InterSemiBold_ttf"));
-        g.drawFittedText (b.info.name, f.reduced (10.0f, 0.0f).withTrimmedTop (28.0f).withHeight (38.0f).toNearestInt(), juce::Justification::topLeft, 2, 0.9f);
-        // key value line (first parameter)
-        if (b.numParams() > 0)
+        g.setColour (on ? col.brighter (0.4f) : ui::faint); g.setFont (ui::font (8.5f, "InterBold_ttf", 0.22f));
+        g.drawText (juce::String (categoryName (b.info.category)).toUpperCase(), f.reduced (10.0f, 6.0f).removeFromTop (11.0f), juce::Justification::left);
+        ui::led (g, { f.getRight() - 13.0f, f.getY() + 12.0f }, 3.5f, col, on);
+        g.setColour (on ? Colours::white : ui::dim); g.setFont (ui::font (14.0f, "InterSemiBold_ttf"));
+        g.drawFittedText (b.info.name, f.reduced (10.0f, 0.0f).withTrimmedTop (18.0f).withHeight (20.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+        const auto foot = f.reduced (10.0f, 6.0f).removeFromBottom (13.0f);
+        if (! on) { g.setColour (ui::faint); g.setFont (ui::font (8.5f, "InterBold_ttf", 0.22f)); g.drawText ("BYPASSED", foot, juce::Justification::left); }
+        else if (b.userFile.isNotEmpty()) { g.setColour (ui::gold.withAlpha (0.9f)); g.setFont (ui::font (10.0f)); g.drawText (juce::File (b.userFile).getFileNameWithoutExtension(), foot, juce::Justification::left, true); }
+        else if (b.numParams() > 0)
         {
-            const auto& s = b.info.params[0];
-            g.setColour (on ? ui::gold.withAlpha (0.9f) : ui::faint); g.setFont (ui::font (10.5f));
-            g.drawText (s.name + "  " + s.text (b.get (0)), f.reduced (10.0f, 8.0f).removeFromBottom (14.0f), juce::Justification::left, true);
+            const auto& sp = b.info.params[0];
+            g.setColour (ui::gold.withAlpha (0.9f)); g.setFont (ui::font (10.0f));
+            g.drawText (sp.name + "  " + sp.text (b.get (0)), foot, juce::Justification::left, true);
         }
-        if (! on) { g.setColour (ui::faint); g.setFont (ui::font (9.0f, "InterBold_ttf", 0.22f)); g.drawText ("BYPASSED", f.reduced (10.0f, 8.0f).removeFromBottom (30.0f).removeFromTop (12.0f), juce::Justification::left); }
     }
 
     void paintPanel (Graphics& g)
@@ -561,13 +591,18 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             g.drawText ("Signal Path", info.withHeight (30.0f), juce::Justification::left);
             g.setColour (ui::dim); g.setFont (ui::font (13.0f));
             g.drawFittedText ("Click an empty slot to add an amp, cab or effect. Click a block to edit it, drag it to move it, double-click to bypass, right-click for more.\n\n"
-                              "SERIES runs Row A into Row B. PARALLEL splits your guitar into both rows and blends them (set each row's level and pan here).",
-                              info.withTrimmedTop (40.0f).toNearestInt(), juce::Justification::topLeft, 10);
-            if (proc.chain().routing.load() == Chain::parallel)
+                              "SERIES runs A into B into C into D. PARALLEL runs every row you use side by side. 2 + 2 runs two rigs side by side: A into B, and C into D. "
+                              "Set each path's level and pan here.",
+                              info.withTrimmedTop (40.0f).toNearestInt(), juce::Justification::topLeft, 12);
+            const int mode = proc.chain().routing.load();
+            g.setFont (ui::font (11.0f, "InterBold_ttf", 0.2f));
+            for (int k = 0; k < rowKnobs.size() / 2; ++k)
             {
-                g.setColour (ui::dim); g.setFont (ui::font (11.0f, "InterBold_ttf", 0.2f));
-                g.drawText ("ROW A", (int) pa.getX() + 360, (int) pa.getY() + 24, 160, 14, juce::Justification::centred);
-                g.drawText ("ROW B", (int) pa.getX() + 560, (int) pa.getY() + 24, 160, 14, juce::Justification::centred);
+                const int row = mode == Chain::dual ? k * 2 : k;
+                g.setColour (proc.chain().laneUsed (mode, k) ? ui::gold : ui::faint);
+                const auto letter = [] (int r) { return juce::String::charToString ((juce::juce_wchar) ('A' + r)); };
+                g.drawText (mode == Chain::dual ? "PATH " + juce::String (k + 1) + "  (" + letter (row) + " > " + letter (row + 1) + ")" : "ROW " + letter (row),
+                            (int) pa.getX() + 372 + k * 200, (int) pa.getY() + 24, 170, 14, juce::Justification::centred);
             }
             return;
         }
@@ -579,16 +614,21 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         g.setColour (ui::dim); g.setFont (ui::font (12.5f));
         g.drawFittedText (b->info.blurb, info.withTrimmedTop (50.0f).withHeight (40.0f).toNearestInt(), juce::Justification::topLeft, 3);
         const char* art = ui::artFor (b->info.id);
+        if (b->info.id == "cab" && juce::roundToInt (b->get (0)) == 3) art = "cab_ember_png";
+        if (const auto st = b->fileStatus(); st.isNotEmpty())
+        {
+            g.setColour (ui::gold.withAlpha (0.85f)); g.setFont (ui::font (12.0f));
+            g.drawFittedText (st, (int) pa.getX() + 352, (int) pa.getBottom() - 46, (int) pa.getWidth() - 380, 30, juce::Justification::centredLeft, 2);
+        }
         if (art != nullptr)
         {
             if (const auto& im = ui::asset (art); im.isValid())
             {
-                auto a = info.withTrimmedTop (96.0f).withTrimmedBottom (2.0f);
+                auto a = info.withTrimmedTop (96.0f).withTrimmedBottom (b->fileKind().isNotEmpty() ? 38.0f : 2.0f);
                 const float sc = juce::jmin (a.getWidth() / (float) im.getWidth(), a.getHeight() / (float) im.getHeight());
                 auto dst = Rectangle<float> ((float) im.getWidth() * sc, (float) im.getHeight() * sc).withCentre (a.getCentre()).withX (a.getX());
                 g.setOpacity (b->enabled.load() ? 1.0f : 0.4f);
                 g.drawImage (im, dst, juce::RectanglePlacement::stretchToFit);
-                if (b->info.id == "ember") { g.setColour (Colour (0x55ff7a1a)); g.fillRoundedRectangle (dst, 6.0f); }
                 g.setOpacity (1.0f);
             }
         }
@@ -630,32 +670,34 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         auto* b = selRow >= 0 ? proc.chain().at (selRow, selCol) : nullptr;
         if (b == nullptr) selRow = -1;
         for (auto* btn : { &removeBtn, &bypassBtn, &replaceBtn }) btn->setVisible (b != nullptr);
-        irBtn.setVisible (b != nullptr && b->info.id == "cab");
-        if (b != nullptr && b->info.id == "cab") irBtn.setButtonText (b->userFile.isNotEmpty() ? "IR: " + juce::File (b->userFile).getFileNameWithoutExtension().substring (0, 12) : juce::String ("LOAD IR..."));
+        irBtn.setVisible (b != nullptr && b->fileKind().isNotEmpty());
+        if (b != nullptr && b->fileKind().isNotEmpty())
+            irBtn.setButtonText (b->userFile.isNotEmpty() ? juce::File (b->userFile).getFileNameWithoutExtension().substring (0, 22) : juce::String (b->fileKind() == "nam" ? "LOAD CAPTURE..." : "LOAD IR..."));
         if (b != nullptr)
         {
             bypassBtn.setButtonText (b->enabled.load() ? "BYPASS" : "TURN ON");
             for (int i = 0; i < b->numParams(); ++i) addAndMakeVisible (controls.add (new ParamControl (proc, selRow, selCol, i, b->info.getColour())));
         }
-        else if (proc.chain().routing.load() == Chain::parallel)
+        else if (const int mode = proc.chain().routing.load(); mode != Chain::series)
         {
-            const char* names[4] { "Level", "Pan", "Level", "Pan" };
-            for (int i = 0; i < 4; ++i)
+            const int lanes = Chain::numLanes (mode);
+            for (int i = 0; i < lanes * 2; ++i)
             {
                 auto* k = rowKnobs.add (new juce::Slider());
                 k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag); k->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
                 k->setColour (juce::Slider::rotarySliderFillColourId, ui::gold);
-                const int row = i / 2; const bool isPan = (i % 2) == 1;
+                const int row = (i / 2) * (mode == Chain::dual ? 2 : 1); const bool isPan = (i % 2) == 1;
                 k->setRange (isPan ? -1.0 : 0.0, isPan ? 1.0 : 1.5);
                 k->setValue (isPan ? proc.chain().rowPan[row].load() : proc.chain().rowLevel[row].load(), juce::dontSendNotification);
                 k->setDoubleClickReturnValue (true, isPan ? 0.0 : 1.0);
-                k->onValueChange = [this, k, row, isPan] { (isPan ? proc.chain().rowPan[row] : proc.chain().rowLevel[row]).store ((float) k->getValue()); proc.modified = true; };
-                k->setName (names[i]);
+                k->onValueChange = [this, k, row, isPan] { (isPan ? proc.chain().rowPan[row] : proc.chain().rowLevel[row]).store ((float) k->getValue()); proc.modified = true; repaint(); };
+                k->setName (isPan ? "Pan" : "Level");
                 addAndMakeVisible (k);
             }
         }
         seriesBtn.setToggleState (proc.chain().routing.load() == Chain::series, juce::dontSendNotification);
         parallelBtn.setToggleState (proc.chain().routing.load() == Chain::parallel, juce::dontSendNotification);
+        dualBtn.setToggleState (proc.chain().routing.load() == Chain::dual, juce::dontSendNotification);
         saveBtn.setToggleState (proc.modified, juce::dontSendNotification);
         layoutControls();
         repaint();
@@ -1028,18 +1070,8 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         void resized() override { auto p = panelRect(); mute.setBounds (p.getX() + 26, p.getBottom() - 52, 170, 30); done.setBounds (p.getRight() - 116, p.getBottom() - 52, 90, 30); }
         void timerCallback() override
         {
-            auto& f = owner.proc.tunerFifo;
-            const int ready = f.getNumReady();
-            if (ready > 0)
-            {
-                int s1, n1, s2, n2; f.prepareToRead (ready, s1, n1, s2, n2);
-                if (n1 > 0) det.push (owner.proc.tunerData.data() + s1, n1, owner.proc.getTunerRate());
-                if (n2 > 0) det.push (owner.proc.tunerData.data() + s2, n2, owner.proc.getTunerRate());
-                f.finishedRead (n1 + n2);
-            }
-            const float hz = det.detect();
-            if (hz > 0.0f) { freq = freq > 0.0f && std::abs (hz - freq) / freq < 0.03f ? freq * 0.7f + hz * 0.3f : hz; lastSeen = juce::Time::getMillisecondCounter(); }
-            else if (juce::Time::getMillisecondCounter() - lastSeen > 900) freq = 0.0f;
+            freq = owner.proc.tunerEngine.hz.load();
+            if (mute.getToggleState() != owner.proc.tunerMute.load()) mute.setToggleState (owner.proc.tunerMute.load(), juce::dontSendNotification);
             repaint();
         }
         void paint (Graphics& g) override
@@ -1073,7 +1105,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             g.drawText (freq > 0.0f ? juce::String (freq, 1) + " Hz   " + (cents >= 0 ? "+" : "") + juce::String (juce::roundToInt (cents)) + " cents" : juce::String ("Play a string"),
                         (int) c.x - 150, (int) c.y - 36, 300, 18, juce::Justification::centred);
         }
-        apollo::PitchDetector det; float freq = 0.0f; juce::uint32 lastSeen = 0;
+        float freq = 0.0f;
         juce::ToggleButton mute; juce::TextButton done;
     };
 
@@ -1192,6 +1224,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         m.addItem (3, "Open song editor in browser");
         m.addItem (6, "Global EQ...");
         m.addItem (7, "MIDI controls...");
+        m.addItem (8, "Credits...");
         m.addSeparator();
         m.addItem (4, update.valid() ? "Update to " + update.version + " now" : juce::String ("Check for updates and install"));
         m.addItem (5, "Version " + juce::String (JucePlugin_VersionString), false, false);
@@ -1207,6 +1240,13 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             }
             else if (r == 3) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
             else if (r == 6) openGlobalEq();
+            else if (r == 8)
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Credits",
+                    "Apollo Nexus - Apollo Development LLC\n\n"
+                    "NAM capture playback uses NeuralAmpModelerCore, Copyright (c) 2023 Steven Atkinson, under the MIT License: "
+                    "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files, to deal in the Software "
+                    "without restriction... THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND. Full text: github.com/sdatkinson/NeuralAmpModelerCore\n\n"
+                    "Also uses Eigen (MPL 2.0, eigen.tuxfamily.org), nlohmann/json (MIT) and JUCE.");
             else if (r == 7)
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "MIDI controls",
                     "Any MIDI foot controller or expression pedal works.\n\n"
@@ -1241,7 +1281,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
 
     NexusProcessor& proc;
     ui::Look look;
-    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn, tapBtn, irBtn;
+    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, dualBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn, tapBtn, irBtn;
     std::unique_ptr<juce::FileChooser> chooser;
     int hoverScene = -1, seenParamRev = 0;
     juce::Slider inKnob, outKnob;

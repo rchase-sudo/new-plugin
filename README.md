@@ -90,6 +90,9 @@ A modular amp-and-effects modeler (standalone + VST3/AU, Windows and macOS 11+) 
 - **Models:** Noise Gate, Compressor, Clean Boost, Green Drive, Gold Drive, Op-Amp Distortion, Silicon Fuzz; amps Riot, Cathedral, Soloist and Ember (voiced after an Orange Rockerverb); Cabinet (5 cabs incl. 4x12 Ember and 2x12 open back, two mics, room); Chorus, Phaser, Flanger, Tremolo, Vibrato, Doubler; Harmony, Octaver; Wah, Graphic EQ, Parametric EQ; Digital, Tape and Analog delay; Hall (with shimmer), Plate, Room and Spring reverb; Volume/Pan.
 - **Spillover:** switching presets keeps the old rig's delay and reverb tails ringing.
 - **Presets:** banks of eight (1A-1H...), colours, favourites; saved in `Documents/Apollo Nexus Presets`.
+- **Four paths:** rows A-D. SERIES runs A > B > C > D, PARALLEL runs every row you use side by side, 2 + 2 runs two rigs side by side (A > B and C > D), each with level and pan.
+- **NAM captures:** add a "NAM Capture" block (Amp) and press LOAD CAPTURE, or drop `.nam` files in `Documents/Apollo Nexus Captures` and pick them from the iPad. Captures sound right at the sample rate they were made at (almost always 48 kHz). Your own IRs go in `Documents/Apollo Nexus IRs`.
+- **Tuner on the iPad:** TUNER at the top of the remote page (Trinity too).
 - **Scenes:** eight per preset (A-H). Each keeps which blocks are on and every knob; switching is instant and delays/reverbs ring out. Right-click a scene to rename it.
 - **Amps:** Riot, Cathedral, Soloist, Ember, Fury, Plexus, Chime, Crystal, Titan Bass. **Cabs:** ten built in, or load your own impulse response (LOAD IR on the Cabinet block).
 - **Tempo:** TAP in the header (or CC 64, or MIDI clock); delays have a Tempo Sync selector.
@@ -97,3 +100,7 @@ A modular amp-and-effects modeler (standalone + VST3/AU, Windows and macOS 11+) 
 - **Looper, Global EQ, CPU meter:** Looper is a block (Utility); Global EQ is in the "..." menu.
 - **Songs, iPad remote, tuner, transpose, live updates:** same as Trinity (songs in `Documents/Apollo Nexus Songs`; the iPad page edits the whole signal path).
 - Publishing: push to `release-nexus` (version = `NEXUS_VERSION` in CMakeLists.txt, notes in `release-nexus.json`).
+
+## Third-party code
+
+Apollo Nexus plays NAM captures with [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) (MIT, Copyright (c) 2023 Steven Atkinson), which uses [Eigen](https://eigen.tuxfamily.org) (MPL 2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). Both are fetched at build time; to build offline set `NAM_DIR` and `EIGEN_DIR`.

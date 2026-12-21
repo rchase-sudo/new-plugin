@@ -177,11 +177,11 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 .sheet .row .btn { flex: 1; }
 
 /* NEXUS RIG */
-.ngrid { display: grid; gap: 12px; }
+.ngrid { display: grid; gap: 9px; }
 .nrow { display: grid; grid-template-columns: 28px repeat(8, 1fr); gap: 8px; align-items: stretch; position: relative; }
 .nrow::before { content: ""; position: absolute; left: 28px; right: 0; top: 50%; height: 2px; background: #c9a24a44; z-index: 0; }
 .nlabel { font: 22px Display; color: var(--gold); display: grid; place-items: center; }
-.nblk { position: relative; z-index: 1; height: 86px; border-radius: 12px; text-align: left; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--bc) 35%, #ffffff10);
+.nblk { position: relative; z-index: 1; height: 68px; border-radius: 12px; text-align: left; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--bc) 35%, #ffffff10);
   background: linear-gradient(155deg, color-mix(in srgb, var(--bc) 22%, #15161e), #0d0e14); opacity: .55; overflow: hidden; }
 .nblk.on { opacity: 1; background: linear-gradient(155deg, color-mix(in srgb, var(--bc) 48%, #181922), #0e0f15); border-color: color-mix(in srgb, var(--bc) 70%, transparent); }
 .nblk.sel { box-shadow: 0 0 0 2px var(--gold), 0 0 24px #d8b45c66; }
@@ -205,6 +205,19 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 8px 12px; border-radius: 20px; background: #15161f; border: 1px solid #ffffff1c; font-size: 13px; }
 .has { color: var(--ok); font-size: 12px; } .hasnt { color: var(--faint); font-size: 12px; }
+.tunerbtn { border: 1px solid var(--line); background: #12141c; color: var(--gold); border-radius: 10px; padding: 8px 14px; font: 600 11px Text; letter-spacing: .18em; }
+#tunerOv { position: fixed; inset: 0; z-index: 30; background: #05060af2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+#tunerOv.on { display: flex; }
+#tunerOv .note { font: 700 150px/1 Display, Text; color: #fff; min-height: 150px; }
+#tunerOv .note.ok { color: #4be38a; text-shadow: 0 0 40px #4be38a66; }
+#tunerOv .cents { font: 600 18px Text; color: var(--dim); min-height: 24px; }
+#tunerOv .bar { position: relative; width: min(86vw, 640px); height: 64px; border-radius: 14px; background: #12141c; border: 1px solid var(--line); overflow: hidden; }
+#tunerOv .bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--gold); }
+#tunerOv .bar .zone { position: absolute; left: 47%; width: 6%; top: 0; bottom: 0; background: #4be38a22; }
+#tunerOv .bar .needle { position: absolute; top: 6px; bottom: 6px; width: 10px; margin-left: -5px; border-radius: 5px; background: #ff8a2a; left: 50%; transition: left .09s linear; opacity: 0; }
+#tunerOv .bar .needle.ok { background: #4be38a; }
+#tunerOv .flatsharp { display: flex; justify-content: space-between; width: min(86vw, 640px); font: 600 12px Text; letter-spacing: .2em; color: var(--dim); }
+#tunerOv .trow { display: flex; gap: 12px; margin-top: 10px; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: #1d1a10; border: 1px solid var(--gold); color: var(--gold); padding: 10px 18px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
 .toast.on { opacity: 1; }
 .empty { text-align: center; color: var(--dim); padding: 40px 10px; }
@@ -216,7 +229,7 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 <div class="app">
   <header>
     <div style="line-height:1"><div style="font:600 10px Text;letter-spacing:.5em;color:var(--dim)">APOLLO</div><div style="font:30px Display;color:var(--gold);text-shadow:0 0 18px #d8b45c55">NEXUS</div></div>
-    <div class="conn"><div class="meter"><i id="mIn"></i></div><div class="meter"><i id="mOut"></i></div><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
+    <div class="conn"><button class="tunerbtn" id="tunerBtn2">TUNER</button><div class="meter"><i id="mIn"></i></div><div class="meter"><i id="mOut"></i></div><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
   </header>
   <main>
     <section class="view on" id="v-live"></section>
@@ -225,6 +238,13 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
     <section class="view" id="v-presets"></section>
     <section class="view" id="v-setup"></section>
   </main>
+  <div id="tunerOv">
+    <div class="note" id="tuNote"></div>
+    <div class="cents" id="tuCents">Play a string</div>
+    <div class="bar"><div class="zone"></div><div class="mid"></div><div class="needle" id="tuNeedle"></div></div>
+    <div class="flatsharp"><span>FLAT</span><span>SHARP</span></div>
+    <div class="trow"><button class="btn" id="tuMute">Mute output</button><button class="btn gold" id="tuDone">Done</button></div>
+  </div>
   <nav>
     <button data-v="live" class="on"><b>&#9655;</b>LIVE</button>
     <button data-v="songs"><b>&#9835;</b>SONGS</button>
@@ -282,12 +302,38 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   render(true);
 });
 
+
+// ---------- tuner ----------
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let tuCents = 0, tuLast = -1;
+function tunerUpdate() {
+  const ov = $("#tunerOv"); if (!ov || !S) return;
+  ov.classList.toggle("on", !!S.tuner);
+  $("#tunerBtn2").style.color = S.tuner ? "#4be38a" : "";
+  if (!S.tuner) return;
+  $("#tuMute").textContent = S.tunerMute ? "Output muted" : "Output on";
+  $("#tuMute").classList.toggle("gold", !!S.tunerMute);
+  const hz = S.tunerHz || 0, nd = $("#tuNeedle"), nt = $("#tuNote");
+  if (hz <= 0) { nd.style.opacity = 0; nt.textContent = ""; nt.classList.remove("ok"); $("#tuCents").textContent = "Play a string"; tuLast = -1; return; }
+  const m = 69 + 12 * Math.log2(hz / 440), n = Math.round(m), c = (m - n) * 100;
+  tuCents = n === tuLast ? tuCents + 0.5 * (c - tuCents) : c; tuLast = n;
+  const ok = Math.abs(tuCents) < 3;
+  nt.textContent = NOTES[((n % 12) + 12) % 12]; nt.classList.toggle("ok", ok);
+  nd.style.opacity = 1; nd.classList.toggle("ok", ok); nd.style.left = (50 + Math.max(-50, Math.min(50, tuCents))) + "%";
+  $("#tuCents").textContent = hz.toFixed(1) + " Hz   " + (tuCents >= 0 ? "+" : "") + Math.round(tuCents) + " cents";
+}
+function tunerInit() {
+  $("#tunerBtn2").onclick = () => { S.tuner = !S.tuner; api("tuner", { on: S.tuner }); tunerUpdate(); };
+  $("#tuDone").onclick = () => { S.tuner = false; api("tuner", { on: false }); tunerUpdate(); };
+  $("#tuMute").onclick = () => { S.tunerMute = !S.tunerMute; api("tuner", { mute: S.tunerMute }); tunerUpdate(); };
+}
+
 // ---------- polling ----------
 let failures = 0;
 async function poll() {
   try {
     S = await api("state");
-    failures = 0;
+    failures = 0; tunerUpdate();
     $("#dot").classList.add("on"); $("#connText").textContent = "Connected";
     $("#mIn").style.width = Math.min(100, S.meterIn * 100) + "%"; $("#mOut").style.width = Math.min(100, S.meterOut * 100) + "%";
     if (S.rev !== lastRev) { lastRev = S.rev; await refreshLists(); render(true); } else render(false);
@@ -295,7 +341,7 @@ async function poll() {
   } catch (e) {
     if (++failures > 2) { $("#dot").classList.remove("on"); $("#connText").textContent = "Reconnecting…"; }
   }
-  setTimeout(poll, view === "live" ? 120 : 250);
+  setTimeout(poll, S && S.tuner ? 60 : view === "live" ? 120 : 250);
 }
 async function refreshLists() {
   const [p, s] = await Promise.all([api("presets"), api("songs")]);
@@ -303,6 +349,7 @@ async function refreshLists() {
 }
 async function boot() {
   try { info = await api("info"); } catch (e) { setTimeout(boot, 1000); return; }
+  tunerInit();
   poll();
 }
 
@@ -326,7 +373,7 @@ Object.assign(ART, { opto: "blue", swell: "blue", treble: "red", octfuzz: "red",
 function sceneStrip() {
   const wrap = h(`<div><div class="scenes"></div><div class="tempo"><span class="muted">TEMPO</span><span class="bpm" id="bpmText"></span>
     <button class="btn sm" id="bpmDown">&minus;</button><button class="btn sm" id="bpmUp">+</button><button class="btn gold sm" id="tapBtn">TAP</button>
-    <span class="grow"></span><span class="muted" id="cpuText"></span><button class="btn sm" id="tunerBtn">Tuner</button></div></div>`);
+    <span class="grow"></span><span class="muted" id="cpuText"></span></div></div>`);
   const sc = wrap.querySelector(".scenes");
   (S.scenes || []).forEach((name, i) => {
     const b = h(`<button class="scn ${i === S.scene ? "on" : ""}" data-i="${i}"><b>${String.fromCharCode(65 + i)}</b>${esc(/^Scene [A-H]$/.test(name) ? "Scene" : name)}</button>`);
@@ -339,7 +386,6 @@ function sceneStrip() {
   wrap.querySelector("#tapBtn").addEventListener("pointerdown", () => api("tempo", {}).then(r => { if (r && r.tempo) S.tempo = r.tempo; liveBits(); }));
   wrap.querySelector("#bpmDown").onclick = () => api("tempo", { bpm: Math.round(S.tempo) - 1 }).then(r => { S.tempo = r.tempo; liveBits(); });
   wrap.querySelector("#bpmUp").onclick = () => api("tempo", { bpm: Math.round(S.tempo) + 1 }).then(r => { S.tempo = r.tempo; liveBits(); });
-  wrap.querySelector("#tunerBtn").onclick = () => toast("The tuner shows on the computer screen. From a MIDI pedal: CC 68.");
   return wrap;
 }
 function liveBits() {
@@ -464,20 +510,21 @@ function renderRig(full) {
   const el = $("#v-rig");
   if (full || !el.firstChild) {
     el.innerHTML = "";
-    const par = S.routing === "parallel";
+    const par = S.routing !== "series", dual = S.routing === "dual";
     const top = h(`<div class="panel row" style="margin-bottom:14px"><span class="presetpill grow">${esc(S.preset)}${S.modified ? " *" : ""}</span>
-      <div class="seg" style="width:240px"><button id="rSer" class="${par ? "" : "on"}">SERIES</button><button id="rPar" class="${par ? "on" : ""}">PARALLEL</button></div>
+      <div class="seg" style="width:300px"><button id="rSer" class="${par ? "" : "on"}">SERIES</button><button id="rPar" class="${par && !dual ? "on" : ""}">PARALLEL</button><button id="rDual" class="${dual ? "on" : ""}">2 + 2</button></div>
       <button class="btn sm" id="rigCapture">Save to section</button><button class="btn gold sm" id="rigSave">Save preset</button></div>`);
     el.append(top);
     $("#rSer").onclick = () => api("routing", { mode: "series" });
     $("#rPar").onclick = () => api("routing", { mode: "parallel" });
+    $("#rDual").onclick = () => api("routing", { mode: "dual" });
     $("#rigCapture").onclick = async () => { if (S.section < 0) return toast("Load a song first"); await api("section", { action: "capture", section: S.section }); toast("Saved to section"); };
     $("#rigSave").onclick = () => savePresetAs();
     el.append(sceneStrip());
     el.lastChild.style.marginBottom = "14px";
     const grid = h(`<div class="ngrid"></div>`);
-    for (let r = 0; r < 2; r++) {
-      const row = h(`<div class="nrow"><div class="nlabel">${r ? "B" : "A"}</div></div>`);
+    for (let r = 0; r < S.rows.length; r++) {
+      const row = h(`<div class="nrow"><div class="nlabel">${"ABCD"[r]}</div></div>`);
       for (let c = 0; c < 8; c++) {
         const b = blockAt(r, c);
         const t = b ? h(`<button class="nblk ${b.on ? "on" : ""} ${r === selR && c === selC ? "sel" : ""}" style="--bc:${b.colour}"><span class="ncat">${esc(b.cat.toUpperCase())}</span><span class="nname">${esc(b.name)}</span><i></i></button>`)
@@ -499,14 +546,17 @@ function renderRig(full) {
     if (rigDrag) el.append(h(`<div class="panel row" style="margin:10px 0"><span class="grow">Tap the slot to move <b style="color:#fff">${esc(blockAt(rigDrag.r, rigDrag.c)?.name)}</b> to.</span></div>`));
     const b = blockAt(selR, selC);
     if (!b) {
-      el.append(h(`<div class="panel muted" style="margin-top:14px;line-height:1.6">Tap a block to edit it, tap an empty slot to add one, long-press a block to bypass, change, move or remove it.${par ? "<br><br><b style='color:#fff'>Parallel:</b> your guitar feeds both rows and they're blended. Row levels and pan below." : ""}</div>`));
+      el.append(h(`<div class="panel muted" style="margin-top:14px;line-height:1.6">Tap a block to edit it, tap an empty slot to add one, long-press a block to bypass, change, move or remove it.<br><br>
+        <b style='color:#fff'>Series:</b> A into B into C into D. <b style='color:#fff'>Parallel:</b> every row you use runs side by side. <b style='color:#fff'>2 + 2:</b> two rigs side by side, A into B and C into D.</div>`));
       if (par) {
-        const pp = h(`<div class="panel block" style="margin-top:14px"><h3>Row mix</h3></div>`);
-        [["A level", "level0", 0, 1.5, S.rows[0].level], ["A pan", "pan0", -1, 1, S.rows[0].pan], ["B level", "level1", 0, 1.5, S.rows[1].level], ["B pan", "pan1", -1, 1, S.rows[1].pan]].forEach(([n, key, mn, mx, v]) => {
-          const r2 = h(`<div class="ctl"><label>${n}</label><input type="range" min="${mn}" max="${mx}" step="0.01" value="${v}"><output>${(+v).toFixed(2)}</output></div>`);
-          r2.querySelector("input").oninput = (e) => { r2.querySelector("output").textContent = (+e.target.value).toFixed(2); api("routing", { [key]: +e.target.value }); };
+        const pp = h(`<div class="panel block" style="margin-top:14px"><h3>${dual ? "Path mix" : "Row mix"}</h3></div>`);
+        const lanes = dual ? [[0, "Path 1 (A > B)"], [2, "Path 2 (C > D)"]] : S.rows.map((_, r) => [r, "Row " + "ABCD"[r]]);
+        lanes.forEach(([r, name]) => [["level", 0, 1.5], ["pan", -1, 1]].forEach(([k, mn, mx]) => {
+          const v = S.rows[r][k];
+          const r2 = h(`<div class="ctl"><label>${name} ${k}</label><input type="range" min="${mn}" max="${mx}" step="0.01" value="${v}"><output>${(+v).toFixed(2)}</output></div>`);
+          r2.querySelector("input").oninput = (e) => { r2.querySelector("output").textContent = (+e.target.value).toFixed(2); api("routing", { [k + r]: +e.target.value }); };
           pp.append(r2);
-        });
+        }));
         el.append(pp);
       }
       return;
@@ -519,6 +569,18 @@ function renderRig(full) {
     $("#bMove", ed).onclick = () => { rigDrag = { r: selR, c: selC }; renderRig(true); };
     $("#bDel", ed).onclick = () => { api("block", { action: "remove", row: selR, col: selC }); selR = -1; };
     const box = ed.querySelector(".nparams");
+    if (b.fileKind) {
+      const isNam = b.fileKind === "nam";
+      const fr = h(`<div class="ctl"><label>${isNam ? "Capture" : "Your IR"}</label><select style="grid-column:2/4;background:#12141c;color:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;font:600 14px Text"><option value="">${b.file ? esc(b.file) : (isNam ? "Choose a capture…" : "Choose an IR…")}</option></select></div>`);
+      const sel = fr.querySelector("select"), rr = selR, cc = selC;
+      api("files?kind=" + b.fileKind).then(d => {
+        (d.files || []).forEach(f => { const o = document.createElement("option"); o.value = f; o.textContent = f; if (f === b.file) o.selected = true; sel.append(o); });
+        if (!(d.files || []).length) fr.append(h(`<div class="muted" style="grid-column:1/4;font-size:12px">Put ${isNam ? ".nam" : ".wav"} files in ${esc(d.folder)} on the computer and they show up here.</div>`));
+      }).catch(() => {});
+      sel.onchange = () => { if (sel.value) api("block", { action: "file", row: rr, col: cc, name: sel.value }).then(() => toast("Loaded " + sel.value)).catch(() => toast("Couldn't load that file")); };
+      box.append(fr);
+      if (b.fileStatus) box.append(h(`<div class="muted" style="color:var(--gold);font-size:12px;margin:4px 0 8px">${esc(b.fileStatus)}</div>`));
+    }
     b.params.forEach((p, i) => {
       if (p.bool) {
         const r2 = h(`<div class="ctl"><label>${esc(p.name)}</label><div></div><div class="toggle" style="justify-self:end" data-i="${i}"></div></div>`);

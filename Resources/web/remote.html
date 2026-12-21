@@ -177,6 +177,19 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 8px 12px; border-radius: 20px; background: #15161f; border: 1px solid #ffffff1c; font-size: 13px; }
 .has { color: var(--ok); font-size: 12px; } .hasnt { color: var(--faint); font-size: 12px; }
+.tunerbtn { border: 1px solid var(--line); background: #12141c; color: var(--gold); border-radius: 10px; padding: 8px 14px; font: 600 11px Text; letter-spacing: .18em; }
+#tunerOv { position: fixed; inset: 0; z-index: 30; background: #05060af2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+#tunerOv.on { display: flex; }
+#tunerOv .note { font: 700 150px/1 Display, Text; color: #fff; min-height: 150px; }
+#tunerOv .note.ok { color: #4be38a; text-shadow: 0 0 40px #4be38a66; }
+#tunerOv .cents { font: 600 18px Text; color: var(--dim); min-height: 24px; }
+#tunerOv .bar { position: relative; width: min(86vw, 640px); height: 64px; border-radius: 14px; background: #12141c; border: 1px solid var(--line); overflow: hidden; }
+#tunerOv .bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--gold); }
+#tunerOv .bar .zone { position: absolute; left: 47%; width: 6%; top: 0; bottom: 0; background: #4be38a22; }
+#tunerOv .bar .needle { position: absolute; top: 6px; bottom: 6px; width: 10px; margin-left: -5px; border-radius: 5px; background: #ff8a2a; left: 50%; transition: left .09s linear; opacity: 0; }
+#tunerOv .bar .needle.ok { background: #4be38a; }
+#tunerOv .flatsharp { display: flex; justify-content: space-between; width: min(86vw, 640px); font: 600 12px Text; letter-spacing: .2em; color: var(--dim); }
+#tunerOv .trow { display: flex; gap: 12px; margin-top: 10px; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: #1d1a10; border: 1px solid var(--gold); color: var(--gold); padding: 10px 18px; border-radius: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
 .toast.on { opacity: 1; }
 .empty { text-align: center; color: var(--dim); padding: 40px 10px; }
@@ -188,7 +201,7 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 <div class="app">
   <header>
     <img src="/title.png" alt="Trinity">
-    <div class="conn"><div class="meter"><i id="mIn"></i></div><div class="meter"><i id="mOut"></i></div><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
+    <div class="conn"><button class="tunerbtn" id="tunerBtn2">TUNER</button><div class="meter"><i id="mIn"></i></div><div class="meter"><i id="mOut"></i></div><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
   </header>
   <main>
     <section class="view on" id="v-live"></section>
@@ -197,6 +210,13 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
     <section class="view" id="v-presets"></section>
     <section class="view" id="v-setup"></section>
   </main>
+  <div id="tunerOv">
+    <div class="note" id="tuNote"></div>
+    <div class="cents" id="tuCents">Play a string</div>
+    <div class="bar"><div class="zone"></div><div class="mid"></div><div class="needle" id="tuNeedle"></div></div>
+    <div class="flatsharp"><span>FLAT</span><span>SHARP</span></div>
+    <div class="trow"><button class="btn" id="tuMute">Mute output</button><button class="btn gold" id="tuDone">Done</button></div>
+  </div>
   <nav>
     <button data-v="live" class="on"><b>&#9655;</b>LIVE</button>
     <button data-v="songs"><b>&#9835;</b>SONGS</button>
@@ -254,19 +274,45 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   render(true);
 });
 
+
+// ---------- tuner ----------
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+let tuCents = 0, tuLast = -1;
+function tunerUpdate() {
+  const ov = $("#tunerOv"); if (!ov || !S) return;
+  ov.classList.toggle("on", !!S.tuner);
+  $("#tunerBtn2").style.color = S.tuner ? "#4be38a" : "";
+  if (!S.tuner) return;
+  $("#tuMute").textContent = S.tunerMute ? "Output muted" : "Output on";
+  $("#tuMute").classList.toggle("gold", !!S.tunerMute);
+  const hz = S.tunerHz || 0, nd = $("#tuNeedle"), nt = $("#tuNote");
+  if (hz <= 0) { nd.style.opacity = 0; nt.textContent = ""; nt.classList.remove("ok"); $("#tuCents").textContent = "Play a string"; tuLast = -1; return; }
+  const m = 69 + 12 * Math.log2(hz / 440), n = Math.round(m), c = (m - n) * 100;
+  tuCents = n === tuLast ? tuCents + 0.5 * (c - tuCents) : c; tuLast = n;
+  const ok = Math.abs(tuCents) < 3;
+  nt.textContent = NOTES[((n % 12) + 12) % 12]; nt.classList.toggle("ok", ok);
+  nd.style.opacity = 1; nd.classList.toggle("ok", ok); nd.style.left = (50 + Math.max(-50, Math.min(50, tuCents))) + "%";
+  $("#tuCents").textContent = hz.toFixed(1) + " Hz   " + (tuCents >= 0 ? "+" : "") + Math.round(tuCents) + " cents";
+}
+function tunerInit() {
+  $("#tunerBtn2").onclick = () => { S.tuner = !S.tuner; api("tuner", { on: S.tuner }); tunerUpdate(); };
+  $("#tuDone").onclick = () => { S.tuner = false; api("tuner", { on: false }); tunerUpdate(); };
+  $("#tuMute").onclick = () => { S.tunerMute = !S.tunerMute; api("tuner", { mute: S.tunerMute }); tunerUpdate(); };
+}
+
 // ---------- polling ----------
 let failures = 0;
 async function poll() {
   try {
     S = await api("state");
-    failures = 0;
+    failures = 0; tunerUpdate();
     $("#dot").classList.add("on"); $("#connText").textContent = "Connected";
     $("#mIn").style.width = Math.min(100, S.meterIn * 100) + "%"; $("#mOut").style.width = Math.min(100, S.meterOut * 100) + "%";
     if (S.rev !== lastRev) { lastRev = S.rev; await refreshLists(); render(true); } else render(false);
   } catch (e) {
     if (++failures > 2) { $("#dot").classList.remove("on"); $("#connText").textContent = "Reconnecting…"; }
   }
-  setTimeout(poll, view === "live" ? 120 : 250);
+  setTimeout(poll, S && S.tuner ? 60 : view === "live" ? 120 : 250);
 }
 async function refreshLists() {
   const [p, s] = await Promise.all([api("presets"), api("songs")]);
@@ -274,6 +320,7 @@ async function refreshLists() {
 }
 async function boot() {
   try { info = await api("info"); info.params.forEach(m => P[m.id] = m); } catch (e) { setTimeout(boot, 1000); return; }
+  tunerInit();
   poll();
 }
 

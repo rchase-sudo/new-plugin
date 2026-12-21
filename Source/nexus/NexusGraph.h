@@ -1,4 +1,5 @@
-// Apollo Nexus - the signal path: two rows of eight slots, in series (A then B) or parallel (A and B side by side).
+// Apollo Nexus - the signal path: four rows of eight slots. Series (A > B > C > D), parallel (every row side by side),
+// or dual (A > B alongside C > D, like two separate rigs blended).
 #pragma once
 #include "NexusBlocks.h"
 
@@ -7,12 +8,18 @@ namespace nexus
 class Chain
 {
 public:
-    static constexpr int rows = 2, cols = 8;
-    enum Routing { series = 0, parallel = 1 };
+    static constexpr int rows = 4, cols = 8;
+    enum Routing { series = 0, parallel = 1, dual = 2 };
+    static const char* routingName (int r) { return r == parallel ? "parallel" : r == dual ? "dual" : "series"; }
+    static int routingFromName (const juce::String& n) { return n == "parallel" ? parallel : n == "dual" ? dual : series; }
+    /** Parallel paths ("lanes") for a routing: which rows run in series inside each lane. */
+    static int numLanes (int routing) { return routing == parallel ? rows : routing == dual ? 2 : 1; }
+    bool rowUsed (int r) const { for (auto& b : grid[r]) if (b) return true; return false; }
+    bool laneUsed (int routing, int lane) const { return routing == parallel ? rowUsed (lane) : routing == dual ? (rowUsed (lane * 2) || rowUsed (lane * 2 + 1)) : true; }
 
     std::unique_ptr<Block> grid[rows][cols];
     std::atomic<int> routing { series };
-    std::atomic<float> rowLevel[rows] { { 1.0f }, { 1.0f } }, rowPan[rows] { { 0.0f }, { 0.0f } };
+    std::atomic<float> rowLevel[rows] { { 1.0f }, { 1.0f }, { 1.0f }, { 1.0f } }, rowPan[rows] { { 0.0f }, { 0.0f }, { 0.0f }, { 0.0f } };
     std::atomic<float> tempo { 120.0f };
     int scene = 0;                                   // current scene (message thread)
     juce::StringArray sceneNames;
@@ -45,24 +52,29 @@ public:
     /** In place, stereo. */
     void process (float* L, float* R, int n) noexcept
     {
-        if (routing.load (std::memory_order_relaxed) == series)
+        const int mode = routing.load (std::memory_order_relaxed);
+        if (mode == series) { for (int r = 0; r < rows; ++r) runRow (r, L, R, n); return; }
+        // lanes side by side: each gets the input, then they are mixed with level and pan (taken from the lane's first row)
+        const int lanes = numLanes (mode), step = mode == dual ? 2 : 1;
+        int active = 0; for (int k = 0; k < lanes; ++k) if (laneUsed (mode, k)) ++active;
+        if (active == 0) return;
+        float* inL = buf[0].data(); float* inR = buf[1].data(); float* tL = buf[2].data(); float* tR = buf[3].data();
+        std::copy (L, L + n, inL); std::copy (R, R + n, inR);
+        std::fill (L, L + n, 0.0f); std::fill (R, R + n, 0.0f);
+        const float norm = active == 1 ? 1.0f : 1.5f / (float) active;
+        for (int k = 0; k < lanes; ++k)
         {
-            for (int r = 0; r < rows; ++r) runRow (r, L, R, n);
-            return;
-        }
-        // parallel: both rows get the input, then mix with level and pan
-        float* l2 = buf[0].data(); float* r2 = buf[1].data();
-        std::copy (L, L + n, l2); std::copy (R, R + n, r2);
-        runRow (0, L, R, n);
-        runRow (1, l2, r2, n);
-        for (int r = 0; r < rows; ++r) { lev[r].set (rowLevel[r].load()); pn[r].set (rowPan[r].load()); }
-        for (int i = 0; i < n; ++i)
-        {
-            const float a = lev[0].next(), b = lev[1].next(), pa = pn[0].next(), pb = pn[1].next();
-            const float al = a * std::min (1.0f, 1.0f - pa), ar = a * std::min (1.0f, 1.0f + pa);
-            const float bl = b * std::min (1.0f, 1.0f - pb), br = b * std::min (1.0f, 1.0f + pb);
-            L[i] = 0.75f * (L[i] * al + l2[i] * bl);
-            R[i] = 0.75f * (R[i] * ar + r2[i] * br);
+            const int r0 = k * step;
+            lev[r0].set (rowLevel[r0].load()); pn[r0].set (rowPan[r0].load());
+            if (! laneUsed (mode, k)) { lev[r0].snap (lev[r0].target); pn[r0].snap (pn[r0].target); continue; }
+            std::copy (inL, inL + n, tL); std::copy (inR, inR + n, tR);
+            for (int r = r0; r < r0 + step; ++r) runRow (r, tL, tR, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float a = lev[r0].next() * norm, pa = pn[r0].next();
+                L[i] += tL[i] * a * std::min (1.0f, 1.0f - pa);
+                R[i] += tR[i] * a * std::min (1.0f, 1.0f + pa);
+            }
         }
     }
 
@@ -70,14 +82,17 @@ public:
     {
         int total[rows] {};
         for (int r = 0; r < rows; ++r) for (auto& b : grid[r]) if (b && b->enabled.load()) total[r] += b->latency();
-        return routing.load() == series ? total[0] + total[1] : std::max (total[0], total[1]);
+        const int mode = routing.load();
+        if (mode == series) return total[0] + total[1] + total[2] + total[3];
+        if (mode == dual) return std::max (total[0] + total[1], total[2] + total[3]);
+        return std::max (std::max (total[0], total[1]), std::max (total[2], total[3]));
     }
 
     //==========================================================================
     juce::var toVar() const
     {
         auto* o = new juce::DynamicObject();
-        o->setProperty ("routing", routing.load() == parallel ? "parallel" : "series");
+        o->setProperty ("routing", routingName (routing.load()));
         o->setProperty ("tempo", tempo.load()); o->setProperty ("scene", scene);
         { juce::Array<juce::var> names; for (int s = 0; s < Block::numScenes; ++s) names.add (s < sceneNames.size() ? sceneNames[s] : juce::String()); o->setProperty ("sceneNames", names); }
         juce::Array<juce::var> rowsArr;
@@ -160,7 +175,7 @@ public:
     static std::unique_ptr<Chain> fromVar (const juce::var& v)
     {
         auto c = std::make_unique<Chain>();
-        c->routing.store (v.getProperty ("routing", "series").toString() == "parallel" ? parallel : series);
+        c->routing.store (routingFromName (v.getProperty ("routing", "series").toString()));
         c->tempo.store (juce::jlimit (30.0f, 300.0f, (float) v.getProperty ("tempo", 120.0f)));
         c->scene = juce::jlimit (0, Block::numScenes - 1, (int) v.getProperty ("scene", 0));
         if (auto* names = v.getProperty ("sceneNames", {}).getArray()) for (auto& nm : *names) c->sceneNames.add (nm.toString());
@@ -192,7 +207,7 @@ private:
         for (auto& b : grid[r]) if (b) b->run (L, R, n);
     }
     double fs = 48000.0; int maxBlock = 512; bool prepared = false;
-    std::vector<float> buf[2];
+    std::vector<float> buf[4];
     apollo::Smooth lev[rows], pn[rows];
 };
 } // namespace nexus

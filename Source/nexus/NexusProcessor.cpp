@@ -416,7 +416,12 @@ void NexusProcessor::renameScene (int s, const juce::String& name)
 
 void NexusProcessor::setBlockFile (int row, int col, const juce::String& path)
 {
-    if (auto* b = live->at (row, col)) { b->userFile = path; b->fileChanged(); edited(); }
+    if (auto* b = live->at (row, col))
+    {
+        b->userFile = path; b->fileChanged();
+        { const juce::SpinLock::ScopedLockType sl (graphLock); b->commitFile(); }
+        edited();
+    }
 }
 
 void NexusProcessor::clearCC (int row, int col, int param)
@@ -716,7 +721,7 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
                 if (b == nullptr) { slots.add ({}); continue; }
                 slots.add (obj ({ { "model", b->info.id }, { "name", b->info.name }, { "cat", juce::String (categoryName (b->info.category)) },
                                   { "colour", b->info.getColour().toDisplayString (false).toLowerCase().paddedLeft ('#', 7) }, { "on", b->enabled.load() }, { "params", paramsVar (*b) },
-                                  { "cc", b->bypassCC.load() }, { "file", juce::File (b->userFile).getFileName() } }));
+                                  { "cc", b->bypassCC.load() }, { "file", juce::File (b->userFile).getFileName() }, { "fileKind", b->fileKind() }, { "fileStatus", b->fileStatus() } }));
             }
             rows.add (obj ({ { "slots", slots }, { "level", live->rowLevel[r].load() }, { "pan", live->rowPan[r].load() } }));
         }
@@ -735,8 +740,8 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
         for (auto* prm : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm)) params->setProperty (rp->getParameterID(), rp->convertFrom0to1 (rp->getValue()));
         juce::Array<juce::var> sceneList; for (int sc = 0; sc < Block::numScenes; ++sc) sceneList.add (live->sceneName (sc));
         return obj ({ { "rev", changeCount.load() }, { "prev", paramRev.load() }, { "scene", live->scene }, { "scenes", sceneList }, { "tempo", live->tempo.load() },
-                      { "cpu", cpuLoad.load() }, { "learning", learning.load() }, { "tuner", tunerActive.load() }, { "preset", presetName() }, { "presetIndex", presets.current }, { "modified", modified },
-                      { "routing", live->routing.load() == Chain::parallel ? "parallel" : "series" }, { "rows", rows },
+                      { "cpu", cpuLoad.load() }, { "learning", learning.load() }, { "tuner", tunerActive.load() }, { "tunerHz", tunerEngine.hz.load() }, { "tunerMute", tunerMute.load() }, { "preset", presetName() }, { "presetIndex", presets.current }, { "modified", modified },
+                      { "routing", juce::String (Chain::routingName (live->routing.load())) }, { "rows", rows },
                       { "song", song != nullptr ? juce::var (song->name) : juce::var() }, { "songIndex", songIndex },
                       { "section", appliedSection }, { "queued", queuedSection.load() }, { "playing", playing.load() }, { "loop", loopOn.load() },
                       { "follow", followMidi.load() }, { "ext", extClockActive.load() }, { "pos", pos }, { "bar", bar }, { "beat", beat },
@@ -763,15 +768,40 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
             return obj ({ { "ok", true }, { "text", juce::isPositiveAndBelow (idx, b->numParams()) ? b->info.params[(size_t) idx].text (b->get (idx)) : juce::String() } });
         }
         if (action == "toggle") { toggleBlock (r, c); return ok(); }
+        if (action == "file")
+        {
+            auto* b = live->at (r, c); if (b == nullptr || b->fileKind().isEmpty()) { status = 400; return {}; }
+            const auto name = juce::File::createLegalFileName (body.getProperty ("name", "").toString());
+            const auto f = Block::userFolder (b->fileKind()).getChildFile (name);
+            if (name.isEmpty()) setBlockFile (r, c, {});
+            else if (f.existsAsFile()) { setBlockFile (r, c, f.getFullPathName()); if (b->info.id == "cab") b->set (0, (float) CabBlock::userCab); }
+            else { status = 404; return {}; }
+            return ok();
+        }
         if (action == "add" || action == "replace") { setBlock (r, c, body.getProperty ("model", "").toString()); return ok(); }
         if (action == "remove") { setBlock (r, c, {}); return ok(); }
         if (action == "move") { moveBlock (r, c, (int) body.getProperty ("toRow", 0), (int) body.getProperty ("toCol", 0)); return ok(); }
         status = 400; return {};
     }
+    if (route == "/api/files")
+    {
+        const auto kind = queryParam (path, "kind") == "nam" ? juce::String ("nam") : juce::String ("ir");
+        const auto dir = Block::userFolder (kind);
+        auto files = dir.findChildFiles (juce::File::findFiles, false, kind == "nam" ? "*.nam" : "*.wav;*.aif;*.aiff");
+        files.sort();
+        juce::Array<juce::var> names; for (auto& f : files) names.add (f.getFileName());
+        return obj ({ { "files", names }, { "folder", dir.getFullPathName() } });
+    }
     if (route == "/api/scene" && method == "POST")
     {
         if (body.hasProperty ("name")) renameScene ((int) body.getProperty ("scene", live->scene), body.getProperty ("name", "").toString());
         else setScene ((int) body.getProperty ("scene", 0));
+        return ok();
+    }
+    if (route == "/api/tuner" && method == "POST")
+    {
+        if (body.hasProperty ("mute")) tunerMute.store ((bool) body.getProperty ("mute", true));
+        if (body.hasProperty ("on")) setTuner ((bool) body.getProperty ("on", false));
         return ok();
     }
     if (route == "/api/tempo" && method == "POST")
@@ -788,7 +818,7 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
     }
     if (route == "/api/routing" && method == "POST")
     {
-        if (body.hasProperty ("mode")) setRouting (body.getProperty ("mode", "series").toString() == "parallel" ? Chain::parallel : Chain::series);
+        if (body.hasProperty ("mode")) setRouting (Chain::routingFromName (body.getProperty ("mode", "series").toString()));
         for (int r = 0; r < Chain::rows; ++r)
         {
             if (body.hasProperty ("level" + juce::String (r))) live->rowLevel[r].store ((float) body.getProperty ("level" + juce::String (r), 1.0f));

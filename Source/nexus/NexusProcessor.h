@@ -5,6 +5,7 @@
 #include "../dsp/Transposer.h"
 #include "../Songs.h"
 #include "../Remote.h"
+#include "../TunerEngine.h"
 
 namespace nexus
 {
@@ -122,6 +123,8 @@ public:
     juce::AbstractFifo tunerFifo { 16384 };
     std::vector<float> tunerData = std::vector<float> (16384, 0.0f);
     double getTunerRate() const noexcept { return fs / tunerDecimation; }
+    apollo::TunerEngine tunerEngine { tunerActive, tunerFifo, tunerData, [this] { return getTunerRate(); } };
+    void setTuner (bool on) { tunerActive.store (on); ++changeCount; }
 
     juce::var remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status) override;
     int getRemotePort() const { return remote != nullptr ? remote->port() : 0; }

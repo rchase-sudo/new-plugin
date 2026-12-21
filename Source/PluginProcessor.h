@@ -10,6 +10,7 @@
 #include "Songs.h"
 
 #include "Remote.h"
+#include "TunerEngine.h"
 
 struct FactoryPreset
 {
@@ -89,6 +90,7 @@ public:
     juce::AbstractFifo tunerFifo { 16384 };
     std::vector<float> tunerData = std::vector<float> (16384, 0.0f);
     double getTunerRate() const noexcept { return fs / tunerDecimation; }
+    apollo::TunerEngine tunerEngine { tunerActive, tunerFifo, tunerData, [this] { return getTunerRate(); } };
 
     void loadUserIR (const juce::File&);
     juce::String getUserIRName() const;

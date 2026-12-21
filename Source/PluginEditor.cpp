@@ -1786,13 +1786,8 @@ public:
 
     void tick()
     {
-        int s1, n1, s2, n2;
-        const int ready = proc.tunerFifo.getNumReady();
-        proc.tunerFifo.prepareToRead (ready, s1, n1, s2, n2);
-        if (n1 > 0) det.push (proc.tunerData.data() + s1, n1, proc.getTunerRate());
-        if (n2 > 0) det.push (proc.tunerData.data() + s2, n2, proc.getTunerRate());
-        proc.tunerFifo.finishedRead (n1 + n2);
-        const float f = det.detect();
+        const float f = proc.tunerEngine.hz.load();
+        if (mute.getToggleState() != proc.tunerMute.load()) mute.setToggleState (proc.tunerMute.load(), juce::dontSendNotification);
         if (f > 0.0f)
         {
             const float midi = 69.0f + 12.0f * std::log2 (f / (float) refHz);
@@ -1872,7 +1867,7 @@ public:
     }
     void mouseUp (const juce::MouseEvent& e) override { if (! panel.contains (e.getPosition()) && onClose) onClose(); }
 private:
-    ApolloAudioProcessor& proc; PitchDetector det;
+    ApolloAudioProcessor& proc;
     juce::ToggleButton mute; juce::TextButton close, refDown, refUp;
     Rectangle<int> panel; int refHz = 440, lastNote = -1, holdFrames = 0; float cents = 0.0f, freq = 0.0f;
 };
@@ -2305,6 +2300,7 @@ public:
         }
         auto decay = [] (float& v, float in) { v = in > v ? in : v * 0.86f; };
         decay (mIn, proc.meterIn.load()); decay (mOut, proc.meterOut.load());
+        if (proc.tunerActive.load() != tuner.isVisible()) setTuner (proc.tunerActive.load());     // the iPad can open and close it too
         if (tuner.isVisible()) tuner.tick();
         transpose.repaint();
         if (const int c = proc.changeCount.load(); c != seenChange)

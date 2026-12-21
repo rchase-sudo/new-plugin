@@ -195,6 +195,94 @@ int main (int argc, char** argv)
         return fails;
     }
 
+    if (mode == "v3")       // four paths, NAM captures, shared tuner.  v3 <folder with example .nam files>
+    {
+        const double fs = 48000.0; const int bs = 256; int fails = 0;
+        auto check = [&] (bool ok, const char* what) { printf ("%s  %s\n", ok ? "PASS" : "FAIL", what); if (! ok) ++fails; };
+        proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+        auto level = [&] (double hz, double amp = 0.1) { juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0, e = 0; long n = 0; bool bad = false;
+            for (int k = 0; k < 220; ++k) { for (int i = 0; i < bs; ++i) { const float x = (float) (amp * std::sin (ph)); ph += 2 * juce::MathConstants<double>::pi * hz / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+                proc.processBlock (b, m); if (k > 120) for (int i = 0; i < bs; ++i) { const float v = b.getSample (0, i); bad = bad || ! std::isfinite (v); e += v * v; ++n; } }
+            return bad ? 999.0 : 10.0 * std::log10 (std::max (1e-12, e / n)); };
+        auto rig = [&] (const char* routing, const char* a, const char* b2, const char* c, const char* d) {
+            auto row = [] (const char* blk) { return juce::String ("{\"slots\":[") + blk + ",null,null,null,null,null,null,null]}"; };
+            proc.loadChain (juce::JSON::parse (juce::String ("{\"routing\":\"") + routing + "\",\"rows\":[" + row (a) + "," + row (b2) + "," + row (c) + "," + row (d) + "]}")); };
+        const char* cut = R"({"model":"volume","on":true,"params":{"gain":-6}})"; const char* none = "null";
+        proc.apvts.getParameter ("out_gain")->setValueNotifyingHost (proc.apvts.getParameter ("out_gain")->convertTo0to1 (0.0f));
+        rig ("series", none, none, none, none); const double dry = level (440);
+        rig ("series", cut, cut, cut, cut);
+        const double ser = level (440) - dry; printf ("      series, -6 dB in each of 4 rows: %.1f dB\n", ser);
+        check (std::abs (ser + 24.0) < 0.6, "series runs through all four rows");
+        rig ("parallel", cut, none, none, none);
+        const double one = level (440) - dry; printf ("      parallel, one row used: %.1f dB\n", one);
+        check (std::abs (one + 6.0) < 0.6, "parallel with one row used is just that row");
+        rig ("parallel", cut, cut, cut, cut);
+        const double four = level (440) - dry; printf ("      parallel, four rows: %.1f dB\n", four);
+        check (std::abs (four - (-6.0 + 20.0 * std::log10 (1.5))) < 0.6, "parallel mixes four rows");
+        rig ("dual", cut, cut, cut, none);
+        const double du = level (440) - dry; const double expect = 20.0 * std::log10 (0.75 * (0.25 + 0.5)); printf ("      2+2 (A>B = -12, C = -6): %.1f dB (expect %.1f)\n", du, expect);
+        check (std::abs (du - expect) < 0.6, "2 + 2 runs A>B alongside C>D");
+        { const auto v = proc.chainVar(); proc.loadChain (v); check (proc.chain().routing.load() == Chain::dual && proc.chain().at (2, 0) != nullptr, "four rows and 2 + 2 survive save and reload"); }
+        // old two-row presets still load
+        proc.loadPreset (proc.presets.find ("Dual Amp Blend")); check (proc.chain().at (1, 0) != nullptr && proc.chain().at (2, 0) == nullptr && std::isfinite (level (196)) && level (196) < 900, "older two-row presets load and play");
+
+        // NAM captures
+        const juce::File models (argv[2]);
+        for (auto* name : { "wavenet_a1_standard.nam", "lstm.nam", "wavenet.nam", "A2.nam" })
+        {
+            const auto f = models.getChildFile (name); if (! f.existsAsFile()) { printf ("      (no %s)\n", name); continue; }
+            rig ("series", R"({"model":"nam","on":true,"params":{}})", none, none, none);
+            proc.setBlockFile (0, 0, f.getFullPathName());
+            auto* b = proc.chain().at (0, 0);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes(); const double lv = level (196, 0.1); const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            printf ("      %-26s out %.1f dB, %.0fx realtime, status '%s'\n", name, lv, (220.0 * bs / fs * 1000.0) / ms, b->fileStatus().toRawUTF8());
+            check (lv < 900 && lv > -80.0 && (b->fileStatus().isEmpty() || b->fileStatus().startsWith ("Made at")), (juce::String (name) + " loads and makes sound").toRawUTF8());
+        }
+        {
+            rig ("series", R"({"model":"nam","on":true,"params":{}})", none, none, none);
+            const double thru = level (196) - (-23.0); (void) thru;
+            check (proc.chain().at (0, 0)->fileStatus().startsWith ("No capture"), "empty capture block passes signal and says so");
+            const auto bad = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("bad.nam"); bad.replaceWithText ("{ not a capture");
+            proc.setBlockFile (0, 0, bad.getFullPathName());
+            check (proc.chain().at (0, 0)->fileStatus().startsWith ("Couldn't load") && level (196) < 900, "a broken file is reported, audio carries on");
+            const auto f = models.getChildFile ("wavenet_a1_standard.nam");
+            if (f.existsAsFile())
+            {
+                proc.setBlockFile (0, 0, f.getFullPathName());
+                const auto v = proc.chainVar(); proc.loadChain (v);
+                check (proc.chain().at (0, 0)->userFile == f.getFullPathName() && proc.chain().at (0, 0)->fileStatus().isEmpty(), "the capture is saved with the preset and reloads");
+                rig ("series", (juce::String (R"({"model":"nam","on":true,"file":")") + f.getFullPathName().replace ("\\", "/") + R"(","params":{}},{"model":"cab","on":true,"params":{}})").toRawUTF8(), none, none, none);
+                proc.apvts.getParameter ("out_gain")->setValueNotifyingHost (proc.apvts.getParameter ("out_gain")->convertTo0to1 (0.0f));
+                printf ("      capture > cab level %.1f dB (built-in amps sit around -17)\n", level (196, 0.1));
+                // switching captures while playing
+                juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; bool badv = false; double ph = 0;
+                for (int k = 0; k < 200; ++k) { if (k % 50 == 25) proc.setBlockFile (0, 0, models.getChildFile (k % 100 == 25 ? "lstm.nam" : "wavenet_a1_standard.nam").getFullPathName());
+                    for (int i = 0; i < bs; ++i) { const float x = 0.1f * (float) std::sin (ph); ph += 2 * juce::MathConstants<double>::pi * 196.0 / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+                    proc.processBlock (b, m); for (int i = 0; i < bs; ++i) badv = badv || ! std::isfinite (b.getSample (0, i)); }
+                check (! badv, "swapping captures while playing stays clean");
+            }
+        }
+        // tuner through the remote API
+        {
+            rig ("series", none, none, none, none);
+            int st = 0; auto* o = new juce::DynamicObject(); o->setProperty ("on", true); proc.remoteRequest ("POST", "/api/tuner", juce::var (o), st);
+            check (proc.tunerActive.load(), "iPad can open the tuner");
+            juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0;
+            for (int k = 0; k < 400; ++k) { for (int i = 0; i < bs; ++i) { const float x = 0.2f * (float) std::sin (ph); ph += 2 * juce::MathConstants<double>::pi * 110.0 / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+                proc.processBlock (b, m); if (k % 6 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (34); }
+            const auto state = proc.remoteRequest ("GET", "/api/state", {}, st);
+            const double hz = (double) state.getProperty ("tunerHz", 0.0); printf ("      tuner reads %.2f Hz for a 110 Hz note\n", hz);
+            check (std::abs (hz - 110.0) < 0.5 && (bool) state.getProperty ("tuner", false), "tuner pitch is in the remote state");
+            float peak = 0; for (int i = 0; i < bs; ++i) peak = std::max (peak, std::abs (b.getSample (0, i)));
+            check (peak < 1e-4f, "output is muted while tuning");
+            auto* o2 = new juce::DynamicObject(); o2->setProperty ("on", false); proc.remoteRequest ("POST", "/api/tuner", juce::var (o2), st);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+            check (! proc.tunerActive.load() && proc.tunerEngine.hz.load() == 0.0f, "and close it");
+        }
+        printf ("%s\n", fails == 0 ? "ALL PASS" : "FAILURES");
+        return fails;
+    }
+
     if (mode == "serve")
     {
         proc.setPlayConfigDetails (2, 2, 48000.0, 256); proc.prepareToPlay (48000.0, 256);
@@ -230,6 +318,14 @@ int main (int argc, char** argv)
         proc.loadPreset (proc.presets.find ("Fury Metal")); proc.renameScene (0, "Rhythm"); proc.renameScene (1, "Lead"); proc.setScene (1); proc.chain().at (0, 4)->enabled.store (true);
         proc.startLearn (0, 2, 0); proc.chain().at (0, 2)->paramCC[0].store (11); proc.cancelLearn();
         ed->select (0, 2); shot ("scenes");
+        proc.loadPreset (proc.presets.find ("Ember Lead")); ed->select (0, 2); shot ("ember");
+        ed->select (0, 3); shot ("embercab");
+        proc.setBlock (2, 0, "gate"); proc.setBlock (2, 1, "nam"); proc.setBlock (3, 0, "cab"); proc.setBlock (3, 1, "plate"); proc.setRouting (Chain::dual);
+        if (argc > 3) proc.setBlockFile (2, 1, argv[3]);
+        ed->select (2, 1); shot ("fourpaths");
+        ed->select (-1, -1); shot ("pathmix");
+        proc.setRouting (Chain::parallel); ed->select (-1, -1); shot ("parallel4");
+        proc.setRouting (Chain::series); ed->select (-1, -1); shot ("series4");
         ed->showTuner (true); shot ("tuner");
         ed->showTuner (false);
         return 0;

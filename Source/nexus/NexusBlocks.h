@@ -6,6 +6,7 @@
 #include "../dsp/Effects.h"
 #include "../dsp/MultiVoicer.h"
 #include "NexusDSP.h"
+#include "NamModel.h"
 #include "../dsp/Transposer.h"
 #include "BinaryData.h"
 
@@ -85,6 +86,17 @@ public:
     std::atomic<float>* tempo = nullptr;           // global BPM for tempo-synced blocks
     juce::String userFile;                         // e.g. a loaded impulse response (message thread)
     virtual void fileChanged() {}
+    /** Called with the audio thread held off, right after fileChanged(): swap in whatever it loaded. */
+    virtual void commitFile() {}
+    /** Something to tell the user about the loaded file (empty = fine). */
+    virtual juce::String fileStatus() const { return {}; }
+    /** Folder the iPad can pick this block's files from, and the file pattern ("" = block takes no file). */
+    virtual juce::String fileKind() const { return {}; }
+    static juce::File userFolder (const juce::String& kind)
+    {
+        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (kind == "nam" ? "Apollo Nexus Captures" : "Apollo Nexus IRs");
+        d.createDirectory(); return d;
+    }
     float bpm() const noexcept { return tempo != nullptr ? tempo->load (std::memory_order_relaxed) : 120.0f; }
     /** Delay time for a sync choice (0 = off -> ms). */
     float syncedMs (float ms, float syncChoice) const noexcept
@@ -268,12 +280,52 @@ private:
     apollo::AmpType type; apollo::Amp amp; Oversampled os;
 };
 
+/** NAM capture: plays a Neural Amp Modeler (.nam) capture of a real amp, pedal or full rig. */
+class NamBlock final : public Block
+{
+public:
+    using Block::Block;
+    juce::String fileKind() const override { return "nam"; }
+    juce::String fileStatus() const override { return status; }
+    void prepare (double s, int maxBlock) override
+    {
+        mb = maxBlock; tmp.assign ((size_t) maxBlock, 0.0f); inG.prepare (s); outG.prepare (s); ready = true;
+        fileChanged(); commitFile();
+    }
+    void fileChanged() override
+    {
+        pending.reset(); hasPending = false;
+        if (! ready) return;
+        if (userFile.isEmpty()) { status = "No capture loaded - the signal passes straight through."; hasPending = true; return; }
+        std::string err;
+        pending = NamModel::load (userFile.toStdString(), fs, mb, err);
+        hasPending = true;
+        if (pending == nullptr) status = "Couldn't load " + juce::File (userFile).getFileName() + ": " + juce::String (err);
+        else if (std::abs (pending->modelRate - fs) > 1.0) status = "Made at " + juce::String (pending->modelRate / 1000.0, 1) + " kHz - set your interface to that rate for the true tone.";
+        else status = {};
+    }
+    void commitFile() override { if (hasPending) { std::swap (model, pending); hasPending = false; } }
+    void process (float* L, float* R, int n) noexcept override
+    {
+        inG.set (apollo::dbToGain (get (0)));
+        const float norm = get (2) > 0.5f && model != nullptr && model->hasLoudness ? apollo::dbToGain ((float) (-18.0 - model->loudness)) : 1.0f;
+        outG.set (apollo::dbToGain (get (1)) * (model != nullptr ? 0.5f * norm : 1.0f));
+        for (int i = 0; i < n; ++i) tmp[(size_t) i] = 0.5f * (L[i] + R[i]) * inG.next();
+        if (model != nullptr) model->process (tmp.data(), n);
+        for (int i = 0; i < n; ++i) { const float y = tmp[(size_t) i] * outG.next(); L[i] = y; R[i] = y; }
+    }
+private:
+    std::unique_ptr<NamModel> model, pending; bool hasPending = false, ready = false; int mb = 512;
+    std::vector<float> tmp; apollo::Smooth inG, outG; juce::String status;
+};
+
 /** Cabinet: five built-in IRs (all loaded, so switching is instant), two mics blended, room, cuts. */
 class CabBlock final : public Block
 {
 public:
     using Block::Block;
     static constexpr int numCabs = 11, userCab = 10;
+    juce::String fileKind() const override { return "ir"; }
     void prepare (double s, int maxBlock) override
     {
         static const char* const irs[numCabs] { "cab_recto_412_wav", "cab_brit_412_wav", "cab_blues_112_wav", "cab_ember_412_wav", "cab_open_212_wav",
@@ -637,6 +689,8 @@ inline const std::vector<ModelInfo>& catalog()
         }
         v.push_back (amp ("crystal", "Crystal", "Loud, sparkling clean with scooped mids, voiced after a Fender Twin.", 0.35f));
         v.push_back (amp ("titan", "Titan Bass", "Big, punchy bass amp, voiced after an Ampeg SVT.", 0.4f));
+        v.push_back ({ "nam", "NAM Capture", "Plays a Neural Amp Modeler capture (.nam) of a real amp, pedal or full rig.", Category::Amp,
+            { P ("input", "Input", -20, 20, 0, "dB"), P ("output", "Output", -20, 20, 0, "dB"), B ("norm", "Normalize", true) } });
         v.push_back ({ "cab", "Cabinet", "Speaker cabinet with two mics and room.", Category::Cab,
             { C ("model", "Cabinet", { "4x12 Riot", "4x12 Cathedral", "1x12 Soloist", "4x12 Ember", "2x12 Open Back", "2x12 Chime Blue", "2x12 Crystal", "4x10 Tweed", "4x12 Fury", "8x10 Titan Bass", "User IR" }, 0),
               C ("micA", "Mic A", mics, 0), C ("micB", "Mic B", mics, 3), P ("mix", "Mic Mix", 0, 1, 0.3f, "%"), P ("room", "Room", 0, 1, 0.12f, "%"),
@@ -737,6 +791,7 @@ inline std::unique_ptr<Block> createBlock (const juce::String& id)
     if (id == "chime")     return std::make_unique<AmpBlock> (i, apollo::AmpType::Chime);
     if (id == "crystal")   return std::make_unique<AmpBlock> (i, apollo::AmpType::Crystal);
     if (id == "titan")     return std::make_unique<AmpBlock> (i, apollo::AmpType::Titan);
+    if (id == "nam")       return std::make_unique<NamBlock> (i);
     if (id == "opto")      return std::make_unique<OptoCompBlock> (i);
     if (id == "swell")     return std::make_unique<AutoSwellBlock> (i);
     if (id == "treble")    return std::make_unique<DriveBlock<apollo::TrebleBooster>> (i);

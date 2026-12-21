@@ -162,6 +162,23 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (mode == "tuner2")      // tuner through the remote API (what the iPad uses)
+    {
+        const double fs = 48000.0; const int bs = 256; int st = 0;
+        proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+        auto* o = new juce::DynamicObject(); o->setProperty ("on", true); proc.remoteRequest ("POST", "/api/tuner", juce::var (o), st);
+        juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0;
+        for (int k = 0; k < 400; ++k) { for (int i = 0; i < bs; ++i) { const float x = 0.2f * (float) std::sin (ph); ph += 2 * juce::MathConstants<double>::pi * 82.41 / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+            proc.processBlock (b, m); if (k % 6 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (34); }
+        const auto state = proc.remoteRequest ("GET", "/api/state", {}, st);
+        float peak = 0; for (int i = 0; i < bs; ++i) peak = std::max (peak, std::abs (b.getSample (0, i)));
+        printf ("tuner on=%d reads %.2f Hz for low E (82.41), output peak while tuning %.5f\n", (int) (bool) state.getProperty ("tuner", false), (double) state.getProperty ("tunerHz", 0.0), peak);
+        auto* o2 = new juce::DynamicObject(); o2->setProperty ("on", false); proc.remoteRequest ("POST", "/api/tuner", juce::var (o2), st);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (80);
+        printf ("after closing: on=%d hz=%.1f\n", (int) proc.tunerActive.load(), proc.tunerEngine.hz.load());
+        return 0;
+    }
+
     if (mode == "serve")       // serve <seconds>: runs the iPad remote with a message loop
     {
         proc.setPlayConfigDetails (2, 2, 48000.0, 256); proc.prepareToPlay (48000.0, 256);

@@ -936,6 +936,7 @@ juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const
                       { "playing", playing.load() }, { "loop", loopOn.load() }, { "follow", followMidi.load() }, { "ext", extClockActive.load() },
                       { "pos", pos }, { "bar", bar }, { "beat", beatInBar }, { "sectionStart", secStart }, { "sectionLength", secLen },
                       { "meterIn", meterIn.load() }, { "meterOut", meterOut.load() },
+                      { "tuner", tunerActive.load() }, { "tunerHz", tunerEngine.hz.load() }, { "tunerMute", tunerMute.load() },
                       { "params", juce::var (params) } });
     }
     if (route == "/api/info")
@@ -960,6 +961,12 @@ juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const
         if (auto* rp = apvts.getParameter (body.getProperty ("id", "").toString()))
             return obj ({ { "text", rp->getText (rp->convertTo0to1 ((float) body.getProperty ("value", 0.0f)), 32) } });
         status = 400; return {};
+    }
+    if (route == "/api/tuner" && method == "POST")
+    {
+        if (body.hasProperty ("mute")) tunerMute.store ((bool) body.getProperty ("mute", true));
+        if (body.hasProperty ("on")) tunerActive.store ((bool) body.getProperty ("on", false));
+        return obj ({ { "ok", true } });
     }
     if (route == "/api/param" && method == "POST")
     {
