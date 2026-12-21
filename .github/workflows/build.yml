@@ -1,16 +1,20 @@
 name: Build
 
-# Every push to main: Windows + macOS test builds (zips under Releases as build-N).
-# A push to the "release" branch: also builds both installers for the version in CMakeLists.txt and publishes them
-# to the over-the-air update channel (branch "trinity-updates": latest.json + installers, force-pushed so the repo stays small).
+# main           -> test builds of Apollo Trinity and Apollo Nexus (Windows + macOS zips under Releases as build-N)
+# release        -> Apollo Trinity installers, published to its update channel (branch trinity-updates)
+# release-nexus  -> Apollo Nexus installers, published to its update channel (branch nexus-updates)
 
 on:
   push:
-    branches: [main, release]
+    branches: [main, release, release-nexus]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  PRODUCTS: ${{ github.ref == 'refs/heads/release' && 'trinity' || (github.ref == 'refs/heads/release-nexus' && 'nexus' || 'trinity nexus') }}
+  PUBLISH: ${{ (github.ref == 'refs/heads/release' || github.ref == 'refs/heads/release-nexus') && '1' || '0' }}
 
 jobs:
   windows:
@@ -22,42 +26,53 @@ jobs:
         run: cmake -B build -A x64 -DAPOLLO_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target ApolloTrinity_Standalone ApolloTrinity_VST3 ApolloRender
+        shell: pwsh
+        run: |
+          $t = @()
+          if ($env:PRODUCTS -match 'trinity') { $t += 'ApolloTrinity_Standalone','ApolloTrinity_VST3','ApolloRender' }
+          if ($env:PRODUCTS -match 'nexus')   { $t += 'ApolloNexus_Standalone','ApolloNexus_VST3','NexusRender' }
+          cmake --build build --config Release --parallel --target $t
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
       - name: Test iPad remote server on Windows
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Recurse build -Filter ApolloRender.exe | Select-Object -First 1
-          $p = Start-Process $exe.FullName -ArgumentList "serve","45" -PassThru -RedirectStandardOutput serve.log
-          Start-Sleep 6
-          Get-Content serve.log
           $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254*" } | Select-Object -First 1).IPAddress
-          python tools/remote_test.py 127.0.0.1
-          if ($LASTEXITCODE -ne 0) { throw "remote test failed (loopback)" }
-          python tools/remote_test.py $ip
-          if ($LASTEXITCODE -ne 0) { throw "remote test failed ($ip)" }
-          Stop-Process $p.Id -ErrorAction SilentlyContinue
+          foreach ($tool in @('ApolloRender','NexusRender')) {
+            $exe = Get-ChildItem -Recurse build -Filter "$tool.exe" | Select-Object -First 1
+            if ($null -eq $exe) { continue }
+            $p = Start-Process $exe.FullName -ArgumentList "serve","40" -PassThru -RedirectStandardOutput "$tool.log"
+            Start-Sleep 6
+            Get-Content "$tool.log"
+            python tools/remote_test.py 127.0.0.1
+            if ($LASTEXITCODE -ne 0) { throw "$tool remote test failed (loopback)" }
+            python tools/remote_test.py $ip
+            if ($LASTEXITCODE -ne 0) { throw "$tool remote test failed ($ip)" }
+            Stop-Process $p.Id -ErrorAction SilentlyContinue
+            Start-Sleep 2
+          }
 
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "build/ApolloTrinity_artefacts/Release/Standalone/Apollo Trinity.exe" dist/
-          Copy-Item -Recurse "build/ApolloTrinity_artefacts/Release/VST3/Apollo Trinity.vst3" dist/
-          Copy-Item README.md dist/
           New-Item -ItemType Directory -Force out | Out-Null
-          Compress-Archive -Path dist/* -DestinationPath out/ApolloTrinity-Windows.zip
-
-      - name: Build installer
-        if: ${{ github.ref == 'refs/heads/release' }}
-        shell: pwsh
-        run: |
-          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(ApolloTrinity VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=$v" installer\ApolloTrinity.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-          Copy-Item "dist-installer\ApolloTrinity-Setup-$v.exe" out/
+          foreach ($prod in $env:PRODUCTS.Split(' ')) {
+            if ($prod -eq 'trinity') { $tgt = 'ApolloTrinity'; $name = 'Apollo Trinity'; $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(ApolloTrinity VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value }
+            else                     { $tgt = 'ApolloNexus';   $name = 'Apollo Nexus';   $v = (Select-String -Path CMakeLists.txt -Pattern 'set\(NEXUS_VERSION (\d+\.\d+\.\d+)\)').Matches[0].Groups[1].Value }
+            $dist = "dist-$prod"
+            New-Item -ItemType Directory -Force $dist | Out-Null
+            Copy-Item "build/${tgt}_artefacts/Release/Standalone/$name.exe" $dist/
+            Copy-Item -Recurse "build/${tgt}_artefacts/Release/VST3/$name.vst3" $dist/
+            Copy-Item README.md $dist/
+            Compress-Archive -Path "$dist/*" -DestinationPath "out/$tgt-Windows.zip"
+            if ($env:PUBLISH -eq '1') {
+              if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+              & $iscc "/DAppVersion=$v" "installer\$tgt.iss"
+              if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+              Copy-Item "dist-installer\$tgt-Setup-$v.exe" out/
+            }
+          }
 
       - uses: actions/upload-artifact@v7
         with:
@@ -73,57 +88,62 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4
+        run: |
+          set -e
+          targets=""
+          case "$PRODUCTS" in *trinity*) targets="$targets ApolloTrinity_Standalone ApolloTrinity_VST3 ApolloTrinity_AU";; esac
+          case "$PRODUCTS" in *nexus*)   targets="$targets ApolloNexus_Standalone ApolloNexus_VST3 ApolloNexus_AU";; esac
+          for t in $targets; do cmake --build build --config Release --parallel 4 --target $t; done
 
       - name: Package
         run: |
           set -e
-          v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
-          A=build/ApolloTrinity_artefacts/Release
-          root=pkgroot
-          mkdir -p "$root/Applications" "$root/Library/Audio/Plug-Ins/VST3" "$root/Library/Audio/Plug-Ins/Components" out
-          cp -R "$A/Standalone/Apollo Trinity.app" "$root/Applications/"
-          cp -R "$A/VST3/Apollo Trinity.vst3" "$root/Library/Audio/Plug-Ins/VST3/"
-          cp -R "$A/AU/Apollo Trinity.component" "$root/Library/Audio/Plug-Ins/Components/"
-          # ad-hoc signature (no Apple Developer ID yet); required for Apple Silicon
-          for b in "$root/Applications/Apollo Trinity.app" "$root/Library/Audio/Plug-Ins/VST3/Apollo Trinity.vst3" "$root/Library/Audio/Plug-Ins/Components/Apollo Trinity.component"; do
-            codesign --force --deep --sign - "$b"
-          done
-          lipo -info "$root/Applications/Apollo Trinity.app/Contents/MacOS/Apollo Trinity"
-          # every binary must run on macOS 11
-          for f in "$root/Applications/Apollo Trinity.app/Contents/MacOS/Apollo Trinity" "$root/Library/Audio/Plug-Ins/VST3/Apollo Trinity.vst3/Contents/MacOS/Apollo Trinity" "$root/Library/Audio/Plug-Ins/Components/Apollo Trinity.component/Contents/MacOS/Apollo Trinity"; do
-            for arch in arm64 x86_64; do
-              m=$(otool -arch $arch -l "$f" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
-              echo "$arch minos $m  $f"
-              [ "$m" = "11.0" ] || { echo "wrong minimum macOS: $m"; exit 1; }
+          mkdir -p out
+          for prod in $PRODUCTS; do
+            if [ "$prod" = trinity ]; then
+              tgt=ApolloTrinity; name="Apollo Trinity"; id=io.apollodevelopment.trinity
+              v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+            else
+              tgt=ApolloNexus; name="Apollo Nexus"; id=io.apollodevelopment.nexus
+              v=$(sed -nE 's/^set\(NEXUS_VERSION ([0-9]+\.[0-9]+\.[0-9]+)\).*/\1/p' CMakeLists.txt)
+            fi
+            A="build/${tgt}_artefacts/Release"
+            root="pkgroot-$prod"
+            mkdir -p "$root/Applications" "$root/Library/Audio/Plug-Ins/VST3" "$root/Library/Audio/Plug-Ins/Components"
+            cp -R "$A/Standalone/$name.app" "$root/Applications/"
+            cp -R "$A/VST3/$name.vst3" "$root/Library/Audio/Plug-Ins/VST3/"
+            cp -R "$A/AU/$name.component" "$root/Library/Audio/Plug-Ins/Components/"
+            # ad-hoc signature (no Apple Developer ID yet); required for Apple Silicon
+            for b in "$root/Applications/$name.app" "$root/Library/Audio/Plug-Ins/VST3/$name.vst3" "$root/Library/Audio/Plug-Ins/Components/$name.component"; do
+              codesign --force --deep --sign - "$b"
             done
+            # every binary must run on macOS 11
+            for f in "$root/Applications/$name.app/Contents/MacOS/$name" "$root/Library/Audio/Plug-Ins/VST3/$name.vst3/Contents/MacOS/$name" "$root/Library/Audio/Plug-Ins/Components/$name.component/Contents/MacOS/$name"; do
+              for arch in arm64 x86_64; do
+                m=$(otool -arch $arch -l "$f" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
+                echo "$arch minos $m  $f"
+                [ "$m" = "11.0" ] || { echo "wrong minimum macOS: $m"; exit 1; }
+              done
+            done
+            (cd "$root" && ditto -c -k --sequesterRsrc . "../out/$tgt-macOS.zip")
+            # installer package: fixed locations (not relocatable)
+            pkgbuild --analyze --root "$root" "comp-$prod.plist"
+            i=0; while /usr/libexec/PlistBuddy -c "Print :$i" "comp-$prod.plist" >/dev/null 2>&1; do
+              /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" "comp-$prod.plist" >/dev/null 2>&1 || true
+              /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" "comp-$prod.plist"; i=$((i+1)); done
+            mkdir -p "scripts-$prod"
+            {
+              echo '#!/bin/sh'
+              echo '# refresh the AU cache, and let the iPad remote through the macOS firewall (re-allowed on every update)'
+              echo 'killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true'
+              echo 'FW=/usr/libexec/ApplicationFirewall/socketfilterfw'
+              echo "APP=\"/Applications/$name.app\""
+              echo 'if [ -x "$FW" ]; then "$FW" --remove "$APP" >/dev/null 2>&1 || true; "$FW" --add "$APP" >/dev/null 2>&1 || true; "$FW" --unblockapp "$APP" >/dev/null 2>&1 || true; fi'
+              echo 'exit 0'
+            } > "scripts-$prod/postinstall"
+            chmod +x "scripts-$prod/postinstall"
+            pkgbuild --root "$root" --component-plist "comp-$prod.plist" --scripts "scripts-$prod" --identifier "$id" --version "$v" --install-location / "out/$tgt-$v.pkg"
           done
-          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$root/Applications/Apollo Trinity.app/Contents/Info.plist" || true
-          # zip for quick testing
-          (cd "$root" && ditto -c -k --sequesterRsrc . "../out/ApolloTrinity-macOS.zip")
-          # installer package: always installs to the fixed locations (not relocatable)
-          pkgbuild --analyze --root "$root" comp.plist
-          i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" comp.plist >/dev/null 2>&1 || true; /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" comp.plist; i=$((i+1)); done
-          cat comp.plist
-          mkdir -p scripts
-          cat > scripts/postinstall <<'EOS'
-          #!/bin/sh
-          # refresh the AU cache, and let the iPad remote through the macOS firewall
-          # (the firewall remembers apps by signature, so every update needs re-allowing)
-          killall -9 AudioComponentRegistrar >/dev/null 2>&1 || true
-          FW=/usr/libexec/ApplicationFirewall/socketfilterfw
-          APP="/Applications/Apollo Trinity.app"
-          if [ -x "$FW" ]; then
-            "$FW" --remove "$APP" >/dev/null 2>&1 || true
-            "$FW" --add "$APP" >/dev/null 2>&1 || true
-            "$FW" --unblockapp "$APP" >/dev/null 2>&1 || true
-          fi
-          exit 0
-          EOS
-          sed -i '' 's/^          //' scripts/postinstall
-          cat scripts/postinstall
-          chmod +x scripts/postinstall
-          pkgbuild --root "$root" --component-plist comp.plist --scripts scripts --identifier io.apollodevelopment.trinity --version "$v" --install-location / "out/ApolloTrinity-$v.pkg"
           ls -la out
 
       - uses: actions/upload-artifact@v7
@@ -142,43 +162,49 @@ jobs:
           path: art
 
       - name: Publish test build
-        if: ${{ github.ref != 'refs/heads/release' }}
+        if: ${{ env.PUBLISH != '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip art/mac/*.pkg \
-            --title "Apollo Trinity build ${{ github.run_number }}" --notes "Automated test build: Windows (standalone + VST3) and macOS (app + AU + VST3, universal)." --prerelease --target "${{ github.sha }}"
+          gh release create "build-${{ github.run_number }}" art/windows/*.zip art/mac/*.zip art/mac/*.pkg \
+            --title "Apollo build ${{ github.run_number }}" --notes "Automated test build: Apollo Trinity and Apollo Nexus for Windows (standalone + VST3) and macOS (app + AU + VST3, universal, macOS 11+)." --prerelease --target "${{ github.sha }}"
 
       - name: Publish update
-        if: ${{ github.ref == 'refs/heads/release' }}
+        if: ${{ env.PUBLISH == '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
-          exe="art/windows/ApolloTrinity-Setup-$v.exe"; pkg="art/mac/ApolloTrinity-$v.pkg"
-          base="https://raw.githubusercontent.com/${{ github.repository }}/trinity-updates"
+          if [ "$PRODUCTS" = trinity ]; then
+            tgt=ApolloTrinity; channel=trinity-updates; notesFile=release.json; tag=v; title="Apollo Trinity"
+            v=$(sed -nE 's/^project\(ApolloTrinity VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          else
+            tgt=ApolloNexus; channel=nexus-updates; notesFile=release-nexus.json; tag=nexus-v; title="Apollo Nexus"
+            v=$(sed -nE 's/^set\(NEXUS_VERSION ([0-9]+\.[0-9]+\.[0-9]+)\).*/\1/p' CMakeLists.txt)
+          fi
+          exe="art/windows/$tgt-Setup-$v.exe"; pkg="art/mac/$tgt-$v.pkg"
+          base="https://raw.githubusercontent.com/${{ github.repository }}/$channel"
           mkdir upd && cp "$exe" "$pkg" upd/
-          python3 - "$v" "$exe" "$pkg" "$base" > upd/latest.json <<'EOF'
+          python3 - "$v" "$exe" "$pkg" "$base" "$tgt" "$notesFile" > upd/latest.json <<'EOF'
           import hashlib, json, sys
-          v, exe, pkg, base = sys.argv[1:5]
+          v, exe, pkg, base, tgt, notes = sys.argv[1:7]
           sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
-          meta = json.load(open("release.json"))
+          meta = json.load(open(notes))
           print(json.dumps({
               "version": v,
-              "url": f"{base}/ApolloTrinity-Setup-{v}.exe", "sha256": sha(exe),
-              "mac": {"url": f"{base}/ApolloTrinity-{v}.pkg", "sha256": sha(pkg)},
+              "url": f"{base}/{tgt}-Setup-{v}.exe", "sha256": sha(exe),
+              "mac": {"url": f"{base}/{tgt}-{v}.pkg", "sha256": sha(pkg)},
               "notes": meta.get("notes", ""), "minimum": meta.get("minimum", "")}, indent=2))
           EOF
           cat upd/latest.json
           cd upd
-          git init -q -b trinity-updates
+          git init -q -b "$channel"
           git config user.name "Apollo Release"
           git config user.email "rchase@apollodevelopment.io"
           git add -A
-          git commit -q -m "Apollo Trinity $v"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" trinity-updates
+          git commit -q -m "$title $v"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$channel"
           cd ..
-          notes=$(python3 -c "import json; print(json.load(open('release.json'))['notes'])")
-          gh release create "v$v" "$exe" "$pkg" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip --title "Apollo Trinity $v" --notes "$notes" --target "${{ github.sha }}" \
-            || gh release upload "v$v" "$exe" "$pkg" art/windows/ApolloTrinity-Windows.zip art/mac/ApolloTrinity-macOS.zip --clobber
+          notes=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['notes'])" "$notesFile")
+          gh release create "$tag$v" "$exe" "$pkg" "art/windows/$tgt-Windows.zip" "art/mac/$tgt-macOS.zip" --title "$title $v" --notes "$notes" --target "${{ github.sha }}" \
+            || gh release upload "$tag$v" "$exe" "$pkg" "art/windows/$tgt-Windows.zip" "art/mac/$tgt-macOS.zip" --clobber

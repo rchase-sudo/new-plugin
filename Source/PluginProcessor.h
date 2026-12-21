@@ -9,7 +9,7 @@
 #include "Presets.h"
 #include "Songs.h"
 
-class RemoteServer;
+#include "Remote.h"
 
 struct FactoryPreset
 {
@@ -17,7 +17,7 @@ struct FactoryPreset
     std::vector<std::pair<const char*, float>> values;   // real-world values, everything else = default
 };
 
-class ApolloAudioProcessor final : public juce::AudioProcessor, private juce::AsyncUpdater
+class ApolloAudioProcessor final : public juce::AudioProcessor, public RemoteHost, private juce::AsyncUpdater
 {
 public:
     ApolloAudioProcessor();
@@ -79,7 +79,7 @@ public:
     juce::String soundLabel;     // section name when the sound came from a song section (message thread)
 
     /** Remote control API (iPad). Runs on the message thread. */
-    juce::var remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status);
+    juce::var remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status) override;
     int getRemotePort() const;
     std::atomic<float> meterIn { 0.0f }, meterOut { 0.0f }, gateGainMeter { 1.0f }, compGrMeter { 0.0f };
 

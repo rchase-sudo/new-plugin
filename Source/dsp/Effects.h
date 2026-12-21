@@ -93,11 +93,12 @@ private:
 class Reverb
 {
 public:
-    void prepare (double sampleRate)
+    /** size scales the room (1 = hall; ~0.55 plate; ~0.3 room). */
+    void prepare (double sampleRate, double size = 1.0)
     {
         fs = sampleRate;
         static const int base[N] { 1423, 1637, 1871, 2131, 2377, 2647, 2927, 3251 };   // samples @ 48k
-        for (int i = 0; i < N; ++i) { len[i] = (int) (base[i] * fs / 48000.0); lines[i].prepare (len[i] + 4); }
+        for (int i = 0; i < N; ++i) { len[i] = juce_max_int (64, (int) (base[i] * size * fs / 48000.0)); lines[i].prepare (len[i] + 4); }
         static const int ap[4] { 229, 347, 463, 587 };
         for (int i = 0; i < 4; ++i) { apLen[i] = (int) (ap[i] * fs / 48000.0); apLine[i].prepare (apLen[i] + 4); }
         pre.prepare ((int) (0.05 * fs)); inHp.setCutoff (160.0, fs); mix.prepare (fs);

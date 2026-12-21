@@ -44,6 +44,8 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/cab_recto_412.wav
     Resources/cab_blues_112.wav
     Resources/cab_brit_412.wav
+    Resources/cab_ember_412.wav
+    Resources/cab_open_212.wav
     Resources/fonts/Inter-Light.ttf
     Resources/fonts/Inter-Regular.ttf
     Resources/fonts/Inter-Medium.ttf
@@ -79,7 +81,8 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/ui/pedal_blue2.png
     Resources/ui/pedal_orange.png
     Resources/ui/pedal_purple.png
-    Resources/web/remote.html)
+    Resources/web/remote.html
+    Resources/web/nexus.html)
 
 target_sources(ApolloTrinity PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 if(APPLE)
@@ -98,6 +101,39 @@ target_link_libraries(ApolloTrinity
     PRIVATE ApolloData juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
+# ---------------------------------------------------------------------------
+# Apollo Nexus: modular modeler (own version number and update channel)
+set(NEXUS_VERSION 0.1.0)
+juce_add_plugin(ApolloNexus
+    VERSION ${NEXUS_VERSION}
+    COMPANY_NAME "Apollo Development LLC"
+    BUNDLE_ID io.apollodevelopment.nexus
+    PLUGIN_MANUFACTURER_CODE Aplo
+    PLUGIN_CODE Anx1
+    FORMATS ${APOLLO_FORMATS}
+    PRODUCT_NAME "Apollo Nexus"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Apollo Nexus needs your audio interface input to process your guitar."
+    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    VST3_CATEGORIES Fx Distortion
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+target_sources(ApolloNexus PRIVATE Source/nexus/NexusProcessor.cpp Source/nexus/NexusEditor.cpp)
+if(APPLE)
+    target_sources(ApolloNexus PRIVATE Source/MacSupport.mm)
+endif()
+set(NEXUS_DEFS
+    APOLLO_APP_NAME="Apollo Nexus" APOLLO_UPDATE_CHANNEL="nexus-updates" APOLLO_INSTALLER_PREFIX="ApolloNexus-Setup-"
+    APOLLO_SONGS_FOLDER="Apollo Nexus Songs" APOLLO_REMOTE_PAGE="nexus_html")
+target_compile_definitions(ApolloNexus PUBLIC
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    ${NEXUS_DEFS})
+target_link_libraries(ApolloNexus
+    PRIVATE ApolloData juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
 option(APOLLO_BUILD_TESTS "Build the offline render test" OFF)
 if(APOLLO_BUILD_TESTS)
     juce_add_console_app(ApolloRender PRODUCT_NAME "ApolloRender")
@@ -105,5 +141,11 @@ if(APOLLO_BUILD_TESTS)
     target_compile_definitions(ApolloRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
         JucePlugin_Name="Apollo Trinity" JucePlugin_VersionString="${PROJECT_VERSION}" JucePlugin_Build_Standalone=1 JucePlugin_WantsMidiInput=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(ApolloRender PRIVATE ApolloData juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
+        juce::juce_recommended_config_flags)
+    juce_add_console_app(NexusRender PRODUCT_NAME "NexusRender")
+    target_sources(NexusRender PRIVATE tests/nexus_render.cpp Source/nexus/NexusProcessor.cpp Source/nexus/NexusEditor.cpp)
+    target_compile_definitions(NexusRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Apollo Nexus" JucePlugin_VersionString="${NEXUS_VERSION}" JucePlugin_Build_Standalone=1 JucePlugin_WantsMidiInput=1 ${NEXUS_DEFS})
+    target_link_libraries(NexusRender PRIVATE ApolloData juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
         juce::juce_recommended_config_flags)
 endif()

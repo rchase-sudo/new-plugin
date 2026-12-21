@@ -9,7 +9,7 @@
 
 namespace apollo
 {
-enum class AmpType { Recto = 0, Blues = 1, Brit = 2 };
+enum class AmpType { Recto = 0, Blues = 1, Brit = 2, Ember = 3 };
 
 struct AmpParams { float gain = 0.5f, bass = 0.5f, mid = 0.5f, treble = 0.5f, presence = 0.5f, master = 0.5f; };
 
@@ -143,6 +143,17 @@ public:
                 otHp.setCutoff (38.0, fs); otLp.setCutoff (10500.0, fs);
                 paHard = true; sagAmt = 0.08; outTrim = 0.40; paDrive = 4.5;
                 break;
+            case AmpType::Ember:  // Orange Rockerverb-style dirty channel: thick, mid-forward, EL34 power, four triode stages
+                stack.setComponents (220e3, 1e6, 25e3, 56e3, 470e-12, 22e-9, 22e-9);
+                hp[0].setCutoff (22.0, fs);  hp[1].setCutoff (40.0, fs);  hp[2].setCutoff (35.0, fs);  hp[3].setCutoff (30.0, fs);
+                lp[0].setCutoff (12500.0, fs); lp[1].setCutoff (9500.0, fs); lp[2].setCutoff (8000.0, fs); lp[3].setCutoff (7000.0, fs);
+                bq[0].setLowShelf (160.0, -3.0, fs);
+                bq[1].setPeak (560.0, 0.75, 4.0, fs);               // the low-mid "bark"
+                res.setPeak (100.0, 1.0, 3.0, fs);
+                hfLift.setHighShelf (3000.0, -1.5, fs);
+                otHp.setCutoff (36.0, fs); otLp.setCutoff (9500.0, fs);
+                paHard = true; sagAmt = 0.14; outTrim = 0.30; paDrive = 5.0;
+                break;
         }
         setParams (params);
     }
@@ -159,6 +170,7 @@ public:
             case AmpType::Recto: pot.set (g, 250e3, 220e-12, fs, 0.25);  pres.setHighShelf (2300.0, -6.0 + 14.0 * p.presence, fs); break;
             case AmpType::Blues: pot.set (g, 1e6, 47e-12, fs);   pres.setHighShelf (2600.0, -4.0 + 10.0 * p.presence, fs); break;
             case AmpType::Brit:  pot.set (g, 1e6, 560e-12, fs, 0.35); pres.setHighShelf (1900.0, 9.0 * p.presence, fs); break;
+            case AmpType::Ember: pot.set (g, 1e6, 100e-12, fs, 0.3); pres.setHighShelf (2200.0, -4.0 + 10.0 * p.presence, fs); break;
         }
         masterGain = std::pow (10.0, -1.5 * (1.0 - (double) clampT (p.master, 0.0f, 1.0f)));
         masterComp = std::pow (masterGain, -0.55);
@@ -207,6 +219,20 @@ public:
                 s = hp[2].hp (s);
                 s = lp[1].lp (stage (s, 28.0, 0.0, 1.0, 1.3));
                 s = lp[2].lp (s) * (1.0 / 28.0);
+                break;
+
+            case AmpType::Ember:
+                s = hp[0].hp (s);
+                s = stage (s, 50.0, 0.0, 1.0, 1.3);
+                s = pot.process (s);
+                s = bq[0].process (s);
+                s = hp[1].hp (s);
+                s = lp[0].lp (stage (s, 38.0, -0.1, 1.0, 1.2)) * 0.28;
+                s = bq[1].process (hp[2].hp (s));
+                s = lp[1].lp (stage (s, 18.0, -0.35, 1.4, 0.65)) * 0.5;
+                s = hp[3].hp (s);
+                s = lp[2].lp (stage (s, 32.0, 0.03, 1.0, 1.3));
+                s = lp[3].lp (s) * (1.0 / 32.0);
                 break;
         }
 

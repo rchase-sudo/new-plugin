@@ -28,5 +28,9 @@ threads = [threading.Thread(target=big, args=(p,)) for p in ["/", "/bg.jpg", "/t
 [t.start() for t in threads]; [t.join() for t in threads]
 for path, (st, cl, n) in results.items(): check(f"{host} {path}: {n}/{cl} bytes", st == 200 and cl == n and n > 0)
 st, cl, p = fetch("/api/state"); check(f"{host} /api/state", st == 200 and "params" in json.loads(p))
-st, cl, p = fetch("/api/param", "POST", json.dumps({"id": "dly_on", "value": 1})); check(f"{host} POST /api/param", st == 200 and json.loads(p).get("ok"))
+state = json.loads(fetch("/api/state")[2])
+if "rows" in state:   # Apollo Nexus: drive a block parameter
+    st, cl, p = fetch("/api/block", "POST", json.dumps({"action": "toggle", "row": 0, "col": 0})); check(f"{host} POST /api/block", st == 200 and json.loads(p).get("ok"))
+else:
+    st, cl, p = fetch("/api/param", "POST", json.dumps({"id": "dly_on", "value": 1})); check(f"{host} POST /api/param", st == 200 and json.loads(p).get("ok"))
 sys.exit(0 if ok else 1)

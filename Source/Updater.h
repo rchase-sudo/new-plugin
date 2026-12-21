@@ -2,6 +2,7 @@
 // Reads a small manifest from the public "trinity-updates" branch on GitHub (no token, no login),
 // downloads the installer, checks its SHA-256 and launches it.
 #pragma once
+#include "Product.h"
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -19,7 +20,7 @@ public:
         bool valid() const { return version.isNotEmpty() && url.isNotEmpty(); }
     };
 
-    static constexpr const char* manifestUrl = "https://raw.githubusercontent.com/rchase-sudo/new-plugin/trinity-updates/latest.json";
+    static constexpr const char* manifestUrl = "https://raw.githubusercontent.com/rchase-sudo/new-plugin/" APOLLO_UPDATE_CHANNEL "/latest.json";
 
     explicit Updater (juce::String currentVersion) : juce::Thread ("Apollo Updater"), current (std::move (currentVersion)) {}
     ~Updater() override { *alive = false; stopThread (5000); }
@@ -100,7 +101,7 @@ private:
        #else
         const juce::String ext = ".exe";
        #endif
-        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ApolloTrinity-Setup-" + target.version + ext);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (APOLLO_INSTALLER_PREFIX + target.version + ext);
         file.deleteFile();
         int status = 0;
         auto stream = juce::URL (target.url).createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
@@ -139,7 +140,7 @@ private:
         if (launched && juce::JUCEApplicationBase::isStandaloneApp())
         {
             juce::ChildProcess relaunch;
-            relaunch.start (juce::StringArray { "/bin/sh", "-c", "sleep 2; open -n '/Applications/Apollo Trinity.app' >/dev/null 2>&1 &" }, 0);
+            relaunch.start (juce::StringArray { "/bin/sh", "-c", "sleep 2; open -n '/Applications/" APOLLO_APP_NAME ".app' >/dev/null 2>&1 &" }, 0);
             juce::MessageManager::callAsync ([] { if (auto* app = juce::JUCEApplicationBase::getInstance()) app->systemRequestedQuit(); });
         }
         if (! launched) { fail ("The update wasn't installed (password cancelled?)."); return; }

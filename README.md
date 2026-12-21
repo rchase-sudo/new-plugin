@@ -78,3 +78,17 @@ Offline DSP tests: configure with `-DAPOLLO_BUILD_TESTS=ON`, then see `tools/cha
 ## Licensing notes
 
 Interface fonts: Inter, Cinzel and Great Vibes (SIL Open Font License, see Resources/fonts). Built on JUCE (AGPLv3 or commercial licence) with the bundled Steinberg ASIO SDK (GPLv3 or Steinberg agreement). Selling closed-source builds needs a JUCE licence and a Steinberg ASIO agreement. The amp models are original code; no third-party amp captures or IRs are included.
+
+---
+
+# Apollo Nexus
+
+A modular amp-and-effects modeler (standalone + VST3/AU, Windows and macOS 11+) built on the same DSP as Trinity.
+
+- **Signal path:** two rows of eight slots. *Series* runs Row A into Row B; *Parallel* splits the guitar into both rows and blends them (level and pan per row).
+- **Blocks:** click an empty slot to add one, click a block to edit it, drag to move, double-click to bypass, right-click for more.
+- **Models:** Noise Gate, Compressor, Clean Boost, Green Drive, Gold Drive, Op-Amp Distortion, Silicon Fuzz; amps Riot, Cathedral, Soloist and Ember (voiced after an Orange Rockerverb); Cabinet (5 cabs incl. 4x12 Ember and 2x12 open back, two mics, room); Chorus, Phaser, Flanger, Tremolo, Vibrato, Doubler; Harmony, Octaver; Wah, Graphic EQ, Parametric EQ; Digital, Tape and Analog delay; Hall (with shimmer), Plate, Room and Spring reverb; Volume/Pan.
+- **Spillover:** switching presets keeps the old rig's delay and reverb tails ringing.
+- **Presets:** banks of eight (1A-1H...), colours, favourites; saved in `Documents/Apollo Nexus Presets`.
+- **Songs, iPad remote, tuner, transpose, live updates:** same as Trinity (songs in `Documents/Apollo Nexus Songs`; the iPad page edits the whole signal path).
+- Publishing: push to `release-nexus` (version = `NEXUS_VERSION` in CMakeLists.txt, notes in `release-nexus.json`).

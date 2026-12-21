@@ -816,47 +816,6 @@ void ApolloAudioProcessor::runTransport (juce::MidiBuffer& midi, int n)
 //==============================================================================
 // iPad remote
 //==============================================================================
-void RemoteServer::handle (juce::StreamingSocket& s, std::shared_ptr<std::atomic<bool>> a)
-{
-    juce::String method, path, body;
-    if (! readRequest (s, method, path, body)) return;
-    if (method == "OPTIONS") { send (s, 200, "text/plain", "", 0); return; }
-
-    const auto route = path.upToFirstOccurrenceOf ("?", false, false);
-    if (! route.startsWith ("/api/"))
-    {
-        int size = 0; const char* data = nullptr; juce::String type = "text/html; charset=utf-8";
-        if (route == "/" || route == "/index.html") data = BinaryData::getNamedResource ("remote_html", size);
-        else if (route == "/icon.png") { data = BinaryData::getNamedResource ("knob_png", size); type = "image/png"; }
-        else if (route == "/bg.jpg") { data = BinaryData::getNamedResource ("background_jpg", size); type = "image/jpeg"; }
-        else if (route == "/title.png") { data = BinaryData::getNamedResource ("title_png", size); type = "image/png"; }
-        else if (route.startsWith ("/pedal/")) { data = BinaryData::getNamedResource (("tall_" + route.fromLastOccurrenceOf ("/", false, false) + "_png").toRawUTF8(), size); type = "image/png"; }
-        else if (route == "/font/display.ttf") { data = BinaryData::getNamedResource ("CinzelBold_ttf", size); type = "font/ttf"; }
-        else if (route == "/font/text.ttf") { data = BinaryData::getNamedResource ("InterMedium_ttf", size); type = "font/ttf"; }
-        else if (route == "/font/text-bold.ttf") { data = BinaryData::getNamedResource ("InterSemiBold_ttf", size); type = "font/ttf"; }
-        else if (route == "/manifest.json")
-        {
-            const juce::String m = R"({"name":"Apollo Trinity","short_name":"Trinity","display":"standalone","background_color":"#07080c","theme_color":"#07080c","start_url":"/","icons":[{"src":"/icon.png","sizes":"161x158","type":"image/png"}]})";
-            send (s, 200, "application/manifest+json", m.toRawUTF8(), m.getNumBytesAsUTF8()); return;
-        }
-        if (data == nullptr) { send (s, 404, "text/plain", "not found", 9); return; }
-        send (s, 200, type, data, (size_t) size); return;
-    }
-
-    auto shared = std::make_shared<Shared>();
-    const auto parsed = body.isNotEmpty() ? juce::JSON::parse (body) : juce::var();
-    auto* p = &proc;
-    juce::MessageManager::callAsync ([shared, a, p, method, path, parsed]
-    {
-        if (a->load()) shared->result = p->remoteRequest (method, path, parsed, shared->status);
-        else shared->status = 503;
-        shared->done.signal();
-    });
-    if (! shared->done.wait (2000)) { send (s, 503, "text/plain", "busy", 4); return; }
-    const auto json = juce::JSON::toString (shared->result, true);
-    send (s, shared->status, "application/json", json.toRawUTF8(), json.getNumBytesAsUTF8());
-}
-
 namespace
 {
 juce::var obj (std::initializer_list<std::pair<const char*, juce::var>> kv)

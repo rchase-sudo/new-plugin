@@ -1,10 +1,12 @@
 #pragma once
+#include "Product.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 /*  Songs: a song is a list of sections (Intro, Verse, Pre, Chorus, Vamp ...), as many as you like.
     Each section has a length in bars and a full sound snapshot. While the song plays, the sound
     changes at every section boundary. Stored as one JSON file per song in Documents/Apollo Trinity Songs,
     with setlist.json holding the running order. Message thread only, except SongTimeline (copied to audio). */
+
 
 namespace apollo
 {
@@ -106,7 +108,7 @@ public:
 
     static juce::File dir()
     {
-        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Apollo Trinity Songs");
+        auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (APOLLO_SONGS_FOLDER);
         d.createDirectory(); return d;
     }
     static juce::File fileFor (const juce::String& name) { return dir().getChildFile (juce::File::createLegalFileName (name) + ".json"); }
