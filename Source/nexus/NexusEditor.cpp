@@ -44,7 +44,10 @@ const char* artFor (const juce::String& id)
     if (id == "soloist") return "amp_soloist_png";
     if (id == "cab") return "cab_png";
     if (id == "green" || id == "harmony" || id == "octaver") return "tall_green_png";
-    if (id == "comp" || id == "gate" || id == "boost") return "tall_blue_png";
+    if (id == "comp" || id == "gate" || id == "boost" || id == "opto" || id == "swell") return "tall_blue_png";
+    if (id == "treble" || id == "octfuzz" || id == "crusher") return "tall_red_png";
+    if (id == "rotary" || id == "univibe" || id == "ringmod" || id == "pitch") return "tall_teal_png";
+    if (id == "reverse" || id == "dual" || id == "looper") return "tall_orange_png";
     if (id == "dist") return "tall_red_png";
     if (id == "gold") return "tall_gold_png";
     if (id == "chorus" || id == "flanger" || id == "vibrato") return "tall_blue2_png";
@@ -164,6 +167,31 @@ struct ParamControl final : public juce::Component
             knob.setMouseDragSensitivity (220);
             addAndMakeVisible (knob);
         }
+        knob.addMouseListener (this, false); combo.addMouseListener (this, false); toggle.addMouseListener (this, false);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu()) return;
+        auto* b = proc.chain().at (row, slot); if (b == nullptr) return;
+        const int cc = b->paramCC[(size_t) idx].load();
+        juce::PopupMenu m;
+        m.addSectionHeader (spec.name);
+        m.addItem (1, "Assign a MIDI controller (move it now)");
+        if (cc >= 0) m.addItem (2, "Remove MIDI controller (CC " + juce::String (cc) + ")");
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int r)
+        { if (r == 1) proc.startLearn (row, slot, idx); else if (r == 2) proc.clearCC (row, slot, idx); });
+    }
+    void paintOverChildren (Graphics& g) override
+    {
+        auto* b = proc.chain().at (row, slot);
+        if (b == nullptr || idx >= b->numParams()) return;
+        if (const int cc = b->paramCC[(size_t) idx].load(); cc >= 0)
+        {
+            const auto r = Rectangle<float> ((float) getWidth() - 40.0f, 0.0f, 38.0f, 14.0f);
+            g.setColour (ui::gold.withAlpha (0.9f)); g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (Colour (0xff15110a)); g.setFont (ui::font (9.0f, "InterBold_ttf"));
+            g.drawText ("CC " + juce::String (cc), r, juce::Justification::centred);
+        }
     }
     bool isChoice() const { return spec.choices.size() > 0 || spec.isBool; }
     void refresh()
@@ -204,8 +232,24 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     {
         setLookAndFeel (&look);
         setOpaque (true);
-        for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &seriesBtn, &parallelBtn, &tunerBtn, &menuBtn, &updateBtn, &tDown, &tUp, &removeBtn, &bypassBtn, &replaceBtn })
+        for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &seriesBtn, &parallelBtn, &tunerBtn, &menuBtn, &updateBtn, &tDown, &tUp, &removeBtn, &bypassBtn, &replaceBtn, &tapBtn, &irBtn })
             addAndMakeVisible (b);
+        tapBtn.setButtonText ("TAP"); tapBtn.onClick = [this] { proc.tapTempo(); repaint (860, 76, 130, 32); };
+        tapBtn.setTriggeredOnMouseDown (true);
+        irBtn.setButtonText ("LOAD IR..."); irBtn.setVisible (false);
+        irBtn.onClick = [this]
+        {
+            if (selRow < 0) return;
+            chooser = std::make_unique<juce::FileChooser> ("Load an impulse response", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.wav;*.aif;*.aiff");
+            const int r = selRow, c = selCol;
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, r, c] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult(); if (! f.existsAsFile()) return;
+                proc.setBlockFile (r, c, f.getFullPathName());
+                if (auto* b = proc.chain().at (r, c)) b->set (0, (float) CabBlock::userCab);
+                rebuild();
+            });
+        };
         prevBtn.setButtonText ("<"); nextBtn.setButtonText (">"); saveBtn.setButtonText ("SAVE");
         seriesBtn.setButtonText ("SERIES"); parallelBtn.setButtonText ("PARALLEL"); tunerBtn.setButtonText ("TUNER"); menuBtn.setButtonText ("...");
         tDown.setButtonText ("-"); tUp.setButtonText ("+"); removeBtn.setButtonText ("REMOVE"); bypassBtn.setButtonText ("BYPASS"); replaceBtn.setButtonText ("CHANGE MODEL");
@@ -257,15 +301,19 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
 
     //==========================================================================
     // Layout constants
-    static constexpr int W = 1280, H = 760;
-    static constexpr int slotW = 128, slotH = 104, gapX = 18, gridX = (W - (8 * slotW + 7 * gapX)) / 2, rowY0 = 142, rowY1 = 282;
+    static constexpr int W = 1280, H = 800;
+    static constexpr int slotW = 128, slotH = 104, gapX = 18, gridX = (W - (8 * slotW + 7 * gapX)) / 2, rowY0 = 182, rowY1 = 322;
+    static constexpr int sceneY = 122, sceneH = 30, sceneGap = 8, sceneW = (8 * slotW + 7 * gapX - 7 * sceneGap) / 8;
+    Rectangle<int> sceneRect (int i) const { return { gridX + i * (sceneW + sceneGap), sceneY, sceneW, sceneH }; }
+    int sceneAt (juce::Point<int> p) const { for (int i = 0; i < Block::numScenes; ++i) if (sceneRect (i).contains (p)) return i; return -1; }
+    Rectangle<int> tempoRect() const { return { 920, 80, 62, 24 }; }
     Rectangle<int> slotRect (int r, int c) const { return { gridX + c * (slotW + gapX), r == 0 ? rowY0 : rowY1, slotW, slotH }; }
     std::pair<int, int> slotAt (juce::Point<int> p) const
     {
         for (int r = 0; r < Chain::rows; ++r) for (int c = 0; c < Chain::cols; ++c) if (slotRect (r, c).expanded (gapX / 2, 10).contains (p)) return { r, c };
         return { -1, -1 };
     }
-    Rectangle<int> panelArea() const { return { 16, 412, W - 32, H - 412 - 14 }; }
+    Rectangle<int> panelArea() const { return { 16, 452, W - 32, H - 452 - 14 }; }
 
     void resized() override
     {
@@ -274,11 +322,13 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         seriesBtn.setBounds (456, 80, 90, 24); parallelBtn.setBounds (548, 80, 90, 24);
         tunerBtn.setBounds (656, 80, 74, 24); tDown.setBounds (742, 80, 26, 24); tUp.setBounds (836, 80, 26, 24);
         updateBtn.setBounds (872, 50, 110, 20);
+        tapBtn.setBounds (872, 80, 44, 24);
         inKnob.setBounds (232, 22, 60, 60); outKnob.setBounds (988, 22, 60, 60);
         auto pa = panelArea();
         bypassBtn.setBounds (pa.getX() + 20, pa.getBottom() - 44, 86, 28);
         replaceBtn.setBounds (pa.getX() + 112, pa.getBottom() - 44, 116, 28);
         removeBtn.setBounds (pa.getX() + 234, pa.getBottom() - 44, 64, 28);
+        irBtn.setBounds (pa.getX() + 20, pa.getBottom() - 78, 120, 26);
         layoutControls();
         if (overlay != nullptr) overlay->setBounds (getLocalBounds());
     }
@@ -295,6 +345,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         g.setGradientFill (juce::ColourGradient (Colours::transparentBlack, W * 0.5f, H * 0.35f, ui::bg.withAlpha (0.9f), 0, H * 0.35f - W * 0.5f, true));
         g.fillRect (getLocalBounds());
         paintHeader (g);
+        paintScenes (g);
         paintGrid (g);
         paintPanel (g);
     }
@@ -327,6 +378,27 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         g.setColour (Colour (0xcc12141c)); g.fillRoundedRectangle (770.0f, 80.0f, 64.0f, 24.0f, 6.0f);
         g.setColour (st != 0 ? ui::gold : ui::dim); g.setFont (ui::font (12.0f, "InterSemiBold_ttf"));
         g.drawText (st == 0 ? juce::String ("TUNE 0") : (st > 0 ? "+" : "") + juce::String (st) + " ST", 770, 80, 64, 24, juce::Justification::centred);
+        // tempo
+        {
+            const auto tr = tempoRect().toFloat();
+            g.setColour (Colour (0xcc12141c)); g.fillRoundedRectangle (tr, 6.0f);
+            g.setColour (ui::gold); g.setFont (ui::font (12.0f, "InterSemiBold_ttf"));
+            g.drawText (juce::String (proc.getTempo(), 1), tr, juce::Justification::centred);
+        }
+        // cpu
+        {
+            const float cpu = proc.cpuLoad.load() * 100.0f;
+            g.setColour (cpu > 80.0f ? Colour (0xffff5a3a) : ui::dim); g.setFont (ui::font (9.0f, "InterSemiBold_ttf", 0.24f));
+            g.drawText ("CPU " + juce::String (juce::roundToInt (cpu)) + "%", 1062, 22, 120, 12, juce::Justification::left);
+        }
+        if (proc.learning.load())
+        {
+            const auto lr = Rectangle<float> (456.0f, 24.0f, 368.0f, 48.0f);
+            g.setColour (Colour (0xf0201608)); g.fillRoundedRectangle (lr, 10.0f);
+            g.setColour (ui::gold); g.drawRoundedRectangle (lr, 10.0f, 1.5f);
+            g.setFont (ui::font (14.0f, "InterSemiBold_ttf"));
+            g.drawText ("Move a MIDI pedal, knob or switch now  (click to cancel)", lr, juce::Justification::centred);
+        }
         // in / out
         auto meter = [&] (Rectangle<float> r, float v)
         {
@@ -362,6 +434,23 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             const auto addr = RemoteServer::addresses (prt);
             for (int i = 0; i < juce::jmin (2, addr.size()); ++i)
                 g.drawText (addr[i].fromFirstOccurrenceOf ("//", false, false), sr.withTrimmedTop (14.0f + 14.0f * (float) i).withHeight (14.0f), juce::Justification::left);
+        }
+    }
+
+    void paintScenes (Graphics& g)
+    {
+        const int cur = proc.getScene();
+        for (int i = 0; i < Block::numScenes; ++i)
+        {
+            const auto r = sceneRect (i).toFloat(); const bool on = i == cur;
+            g.setColour (on ? ui::gold : Colour (0xcc12141c)); g.fillRoundedRectangle (r, 8.0f);
+            g.setColour (on ? ui::gold : (hoverScene == i ? ui::gold.withAlpha (0.6f) : ui::line)); g.drawRoundedRectangle (r, 8.0f, 1.0f);
+            const auto letter = juce::String::charToString ((juce::juce_wchar) ('A' + i));
+            g.setColour (on ? Colour (0xff15110a) : ui::gold); g.setFont (ui::display (15.0f));
+            g.drawText (letter, r.withWidth (28.0f), juce::Justification::centred);
+            auto name = proc.chain().sceneName (i); if (name.startsWith ("Scene ")) name = "SCENE";
+            g.setColour (on ? Colour (0xff15110a) : ui::text.withAlpha (0.8f)); g.setFont (ui::font (11.0f, "InterSemiBold_ttf", 0.08f));
+            g.drawText (name.toUpperCase(), r.withTrimmedLeft (28.0f).withTrimmedRight (6.0f), juce::Justification::centredLeft, true);
         }
     }
 
@@ -489,7 +578,9 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         g.drawText (b->info.name, info.withTrimmedTop (14.0f).withHeight (34.0f), juce::Justification::left, true);
         g.setColour (ui::dim); g.setFont (ui::font (12.5f));
         g.drawFittedText (b->info.blurb, info.withTrimmedTop (50.0f).withHeight (40.0f).toNearestInt(), juce::Justification::topLeft, 3);
-        if (auto* art = ui::artFor (b->info.id))
+        const char* art = ui::artFor (b->info.id);
+        if (art != nullptr)
+        {
             if (const auto& im = ui::asset (art); im.isValid())
             {
                 auto a = info.withTrimmedTop (96.0f).withTrimmedBottom (2.0f);
@@ -500,6 +591,33 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
                 if (b->info.id == "ember") { g.setColour (Colour (0x55ff7a1a)); g.fillRoundedRectangle (dst, 6.0f); }
                 g.setOpacity (1.0f);
             }
+        }
+        else if (b->info.category == Category::Amp)
+        {
+            // amps without their own artwork: a drawn head in the model's colour
+            auto a = info.withTrimmedTop (104.0f).withHeight (118.0f).withWidth (290.0f);
+            g.setOpacity (b->enabled.load() ? 1.0f : 0.4f);
+            g.setGradientFill (juce::ColourGradient (Colour (0xff1b1c22), a.getX(), a.getY(), Colour (0xff0a0a0d), a.getX(), a.getBottom(), false));
+            g.fillRoundedRectangle (a, 10.0f);
+            g.setColour (ui::gold.withAlpha (0.8f)); g.drawRoundedRectangle (a.reduced (1.0f), 10.0f, 1.6f);
+            auto grille = a.reduced (12.0f).withTrimmedBottom (42.0f);
+            g.setColour (col.withAlpha (0.22f)); g.fillRoundedRectangle (grille, 5.0f);
+            g.setColour (Colour (0x30000000));
+            for (float x = grille.getX() + 4.0f; x < grille.getRight(); x += 6.0f) g.fillRect (x, grille.getY(), 2.0f, grille.getHeight());
+            g.setColour (ui::gold); g.setFont (ui::display (26.0f));
+            g.drawText (b->info.name.upToFirstOccurrenceOf (" ", false, false).toUpperCase(), grille, juce::Justification::centred);
+            auto plate = a.reduced (12.0f).removeFromBottom (32.0f);
+            g.setGradientFill (juce::ColourGradient (Colour (0xffd8b765), plate.getX(), plate.getY(), Colour (0xff8a6a2a), plate.getX(), plate.getBottom(), false));
+            g.fillRoundedRectangle (plate, 4.0f);
+            for (int i = 0; i < 6; ++i)
+            {
+                const float cx = plate.getX() + 26.0f + (float) i * (plate.getWidth() - 52.0f) / 5.0f, cy = plate.getCentreY();
+                g.setColour (Colour (0xff111114)); g.fillEllipse (cx - 9.0f, cy - 9.0f, 18.0f, 18.0f);
+                const float ang = juce::degreesToRadians (-135.0f + 270.0f * (i < b->numParams() ? b->info.params[(size_t) i].toNorm (b->get (i)) : 0.5f));
+                g.setColour (Colours::white); g.drawLine (cx, cy, cx + std::sin (ang) * 8.0f, cy - std::cos (ang) * 8.0f, 1.6f);
+            }
+            g.setOpacity (1.0f);
+        }
         g.setColour (ui::line); g.fillRect (pa.getX() + 336.0f, pa.getY() + 20.0f, 1.0f, pa.getHeight() - 40.0f);
     }
 
@@ -512,6 +630,8 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         auto* b = selRow >= 0 ? proc.chain().at (selRow, selCol) : nullptr;
         if (b == nullptr) selRow = -1;
         for (auto* btn : { &removeBtn, &bypassBtn, &replaceBtn }) btn->setVisible (b != nullptr);
+        irBtn.setVisible (b != nullptr && b->info.id == "cab");
+        if (b != nullptr && b->info.id == "cab") irBtn.setButtonText (b->userFile.isNotEmpty() ? "IR: " + juce::File (b->userFile).getFileNameWithoutExtension().substring (0, 12) : juce::String ("LOAD IR..."));
         if (b != nullptr)
         {
             bypassBtn.setButtonText (b->enabled.load() ? "BYPASS" : "TURN ON");
@@ -584,14 +704,35 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
     void mouseMove (const juce::MouseEvent& e) override
     {
         const auto s = slotAt (e.getPosition());
-        if (s != hoverSlot) { hoverSlot = s; repaint (0, 120, W, 290); }
+        if (s != hoverSlot) { hoverSlot = s; repaint (0, 116, W, 336); }
+        if (const int hs = sceneAt (e.getPosition()); hs != hoverScene) { hoverScene = hs; repaint (0, 116, W, 40); }
         const bool ph = Rectangle<int> (456, 24, 368, 48).contains (e.getPosition());
         if (ph != presetHover) { presetHover = ph; repaint (450, 20, 380, 56); }
     }
     void mouseExit (const juce::MouseEvent&) override { hoverSlot = { -1, -1 }; presetHover = false; repaint(); }
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (proc.learning.load()) { proc.cancelLearn(); repaint(); return; }
         if (Rectangle<int> (456, 24, 368, 48).contains (e.getPosition())) { openPresets(); return; }
+        if (tempoRect().contains (e.getPosition()))
+        {
+            askText ("Tempo", "BPM", juce::String (proc.getTempo(), 1), [this] (juce::String t) { if (t.getFloatValue() >= 30.0f) proc.setTempo (t.getFloatValue()); repaint(); });
+            return;
+        }
+        if (const int sc = sceneAt (e.getPosition()); sc >= 0)
+        {
+            if (e.mods.isPopupMenu())
+            {
+                juce::PopupMenu m; m.addItem (1, "Rename scene..."); m.addItem (2, "Copy current scene here");
+                m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, sc] (int r)
+                {
+                    if (r == 1) askText ("Rename scene", "Name", proc.chain().sceneName (sc), [this, sc] (juce::String n) { proc.renameScene (sc, n); repaint(); });
+                    else if (r == 2) { for (auto& row : proc.chain().grid) for (auto& b : row) if (b) b->storeScene (sc); proc.edited(); }
+                });
+            }
+            else { proc.setScene (sc); rebuild(); }
+            return;
+        }
         downSlot = slotAt (e.getPosition());
         if (downSlot.first < 0) return;
         if (e.mods.isPopupMenu()) { slotMenu (downSlot.first, downSlot.second); return; }
@@ -637,6 +778,9 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             m.addItem (3, "Change model...");
             m.addItem (4, "Duplicate");
             m.addSeparator();
+            m.addItem (6, "Assign a MIDI switch to bypass (press it now)");
+            if (b->bypassCC.load() >= 0) m.addItem (7, "Remove MIDI switch (CC " + juce::String (b->bypassCC.load()) + ")");
+            m.addSeparator();
             m.addItem (5, "Remove");
         }
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, r, c] (int res)
@@ -658,6 +802,8 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
                         }
             }
             else if (res == 5) { proc.setBlock (r, c, {}); if (selRow == r && selCol == c) selRow = -1; }
+            else if (res == 6) proc.startLearn (r, c, -1);
+            else if (res == 7) proc.clearCC (r, c, -1);
             rebuild();
         });
     }
@@ -931,6 +1077,52 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         juce::ToggleButton mute; juce::TextButton done;
     };
 
+    struct GlobalEq final : public Overlay
+    {
+        explicit GlobalEq (Content& o) : Overlay (o)
+        {
+            static const char* ids[5] { "geq_lowcut", "geq_low", "geq_mid", "geq_high", "geq_highcut" };
+            for (int i = 0; i < 5; ++i)
+            {
+                auto* k = knobs.add (new juce::Slider());
+                k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag); k->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+                k->setColour (juce::Slider::rotarySliderFillColourId, ui::gold);
+                addAndMakeVisible (k);
+                attach.add (new juce::AudioProcessorValueTreeState::SliderAttachment (o.proc.apvts, ids[i], *k));
+                k->onValueChange = [this] { repaint(); };
+            }
+            done.setButtonText ("DONE"); done.onClick = [this] { owner.closeOverlay(); }; addAndMakeVisible (done);
+            flat.setButtonText ("RESET"); addAndMakeVisible (flat);
+            flat.onClick = [this] { for (auto* id : { "geq_lowcut", "geq_low", "geq_mid", "geq_high", "geq_highcut" }) if (auto* p = owner.proc.apvts.getParameter (id)) p->setValueNotifyingHost (p->getDefaultValue()); };
+        }
+        Rectangle<int> panelRect() const override { return Rectangle<int> (640, 300).withCentre ({ 640, 400 }); }
+        void resized() override
+        {
+            auto p = panelRect();
+            for (int i = 0; i < knobs.size(); ++i) knobs[i]->setBounds (p.getX() + 30 + i * 118, p.getY() + 96, 100, 90);
+            done.setBounds (p.getRight() - 116, p.getBottom() - 50, 90, 30); flat.setBounds (p.getX() + 26, p.getBottom() - 50, 90, 30);
+        }
+        void paint (Graphics& g) override
+        {
+            paintDim (g); paintPanel (g, "Global EQ");
+            const auto p = panelRect();
+            g.setColour (ui::dim); g.setFont (ui::font (12.0f));
+            g.drawText ("Shapes the final output of every preset - use it to fit the room or the PA.", p.getX() + 26, p.getY() + 54, 580, 18, juce::Justification::left);
+            static const char* names[5] { "LOW CUT", "LOW", "MID", "HIGH", "HIGH CUT" };
+            for (int i = 0; i < knobs.size(); ++i)
+            {
+                const auto b = knobs[i]->getBounds();
+                g.setColour (ui::text); g.setFont (ui::font (11.0f, "InterSemiBold_ttf", 0.06f));
+                g.drawText (names[i], b.translated (0, 92).withHeight (14), juce::Justification::centred);
+                g.setColour (ui::gold); g.setFont (ui::font (11.0f));
+                const double v = knobs[i]->getValue();
+                g.drawText (i == 0 || i == 4 ? juce::String (juce::roundToInt (v)) + " Hz" : (v > 0 ? "+" : "") + juce::String (v, 1) + " dB", b.translated (0, 106).withHeight (14), juce::Justification::centred);
+            }
+        }
+        juce::OwnedArray<juce::Slider> knobs; juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> attach; juce::TextButton done, flat;
+    };
+    void openGlobalEq() { closeOverlay(); overlay = std::make_unique<GlobalEq> (*this); addAndMakeVisible (*overlay); overlay->setBounds (getLocalBounds()); }
+
     void openPicker (int r, int c) { closeOverlay(); overlay = std::make_unique<Picker> (*this, r, c); addAndMakeVisible (*overlay); overlay->setBounds (getLocalBounds()); }
     void openPresets() { closeOverlay(); proc.presets.refresh(); overlay = std::make_unique<PresetGrid> (*this); addAndMakeVisible (*overlay); overlay->setBounds (getLocalBounds()); }
     void setTuner (bool on)
@@ -998,6 +1190,8 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         m.addItem (1, "Presets...");
         m.addItem (2, "iPad remote...");
         m.addItem (3, "Open song editor in browser");
+        m.addItem (6, "Global EQ...");
+        m.addItem (7, "MIDI controls...");
         m.addSeparator();
         m.addItem (4, update.valid() ? "Update to " + update.version + " now" : juce::String ("Check for updates and install"));
         m.addItem (5, "Version " + juce::String (JucePlugin_VersionString), false, false);
@@ -1012,6 +1206,19 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
                             : juce::String ("The remote couldn't start: ports 8320-8329 are all in use."));
             }
             else if (r == 3) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
+            else if (r == 6) openGlobalEq();
+            else if (r == 7)
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "MIDI controls",
+                    "Any MIDI foot controller or expression pedal works.\n\n"
+                    "Right-click a block > Assign a MIDI switch: that switch turns the block on and off.\n"
+                    "Right-click any knob > Assign a MIDI controller: an expression pedal sweeps it (wah, volume, delay mix...).\n\n"
+                    "Built in:\n"
+                    "Program Change 0-127: preset in that slot (or song section when a song is loaded)\n"
+                    "CC 69, value 0-7: scene A-H\n"
+                    "CC 64: tap tempo\n"
+                    "CC 68: tuner on / off\n"
+                    "CC 16: load song number\n"
+                    "MIDI clock: tempo for synced delays, and song position");
             else if (r == 4)
             {
                 if (update.valid()) { installing = true; updateBtn.setButtonText ("INSTALLING..."); updater.install (update); }
@@ -1027,12 +1234,16 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         repaint (296, 20, 14, 72); repaint (970, 20, 14, 72);
         if (const int c = proc.changeCount.load(); c != seenChange) { seenChange = c; rebuild(); }
         else for (auto* pc : controls) pc->refresh();
-        if (++tick % 10 == 0) { repaint (0, 0, W, 112); repaint (0, 120, W, 290); saveBtn.setToggleState (proc.modified, juce::dontSendNotification); }
+        if (const bool want = proc.tunerActive.load(); want != tunerOn) setTuner (want);
+        if (const int pr = proc.paramRev.load(); pr != seenParamRev) { seenParamRev = pr; for (auto* pc : controls) pc->repaint(); }
+        if (++tick % 10 == 0) { repaint (0, 0, W, 112); repaint (0, 116, W, 336); saveBtn.setToggleState (proc.modified, juce::dontSendNotification); }
     }
 
     NexusProcessor& proc;
     ui::Look look;
-    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn;
+    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn, tapBtn, irBtn;
+    std::unique_ptr<juce::FileChooser> chooser;
+    int hoverScene = -1, seenParamRev = 0;
     juce::Slider inKnob, outKnob;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inAttach, outAttach;
     juce::OwnedArray<ParamControl> controls;

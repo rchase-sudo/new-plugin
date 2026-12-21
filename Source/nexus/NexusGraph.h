@@ -13,6 +13,20 @@ public:
     std::unique_ptr<Block> grid[rows][cols];
     std::atomic<int> routing { series };
     std::atomic<float> rowLevel[rows] { { 1.0f }, { 1.0f } }, rowPan[rows] { { 0.0f }, { 0.0f } };
+    std::atomic<float> tempo { 120.0f };
+    int scene = 0;                                   // current scene (message thread)
+    juce::StringArray sceneNames;
+
+    void adopt (Block* b) { if (b != nullptr) b->tempo = &tempo; }
+    /** Stores the current state into the scene you are leaving and recalls the new one. */
+    void setScene (int s)
+    {
+        s = juce::jlimit (0, Block::numScenes - 1, s);
+        if (s == scene) return;
+        for (auto& row : grid) for (auto& b : row) if (b) { b->storeScene (scene); b->recallScene (s); }
+        scene = s;
+    }
+    juce::String sceneName (int s) const { return s < sceneNames.size() && sceneNames[s].isNotEmpty() ? sceneNames[s] : "Scene " + juce::String::charToString ((juce::juce_wchar) ('A' + s)); }
 
     Block* at (int r, int c) const { return juce::isPositiveAndBelow (r, rows) && juce::isPositiveAndBelow (c, cols) ? grid[r][c].get() : nullptr; }
 
@@ -64,11 +78,13 @@ public:
     {
         auto* o = new juce::DynamicObject();
         o->setProperty ("routing", routing.load() == parallel ? "parallel" : "series");
+        o->setProperty ("tempo", tempo.load()); o->setProperty ("scene", scene);
+        { juce::Array<juce::var> names; for (int s = 0; s < Block::numScenes; ++s) names.add (s < sceneNames.size() ? sceneNames[s] : juce::String()); o->setProperty ("sceneNames", names); }
         juce::Array<juce::var> rowsArr;
         for (int r = 0; r < rows; ++r)
         {
             juce::Array<juce::var> slots;
-            for (int c = 0; c < cols; ++c) slots.add (blockToVar (grid[r][c].get()));
+            for (int c = 0; c < cols; ++c) slots.add (blockToVar (grid[r][c].get(), scene));
             auto* ro = new juce::DynamicObject();
             ro->setProperty ("slots", slots); ro->setProperty ("level", rowLevel[r].load()); ro->setProperty ("pan", rowPan[r].load());
             rowsArr.add (juce::var (ro));
@@ -77,7 +93,7 @@ public:
         return juce::var (o);
     }
 
-    static juce::var blockToVar (const Block* b)
+    static juce::var blockToVar (const Block* b, int currentScene = -1)
     {
         if (b == nullptr) return {};
         auto* o = new juce::DynamicObject();
@@ -86,6 +102,31 @@ public:
         auto* p = new juce::DynamicObject();
         for (int i = 0; i < b->numParams(); ++i) p->setProperty (b->info.params[(size_t) i].id, b->get (i));
         o->setProperty ("params", juce::var (p));
+        if (b->userFile.isNotEmpty()) o->setProperty ("file", b->userFile);
+        // MIDI assignments
+        {
+            auto* cc = new juce::DynamicObject(); bool any = false;
+            if (b->bypassCC.load() >= 0) { cc->setProperty ("bypass", b->bypassCC.load()); any = true; }
+            for (int i = 0; i < b->numParams(); ++i) if (b->paramCC[(size_t) i].load() >= 0) { cc->setProperty (b->info.params[(size_t) i].id, b->paramCC[(size_t) i].load()); any = true; }
+            if (any) o->setProperty ("cc", juce::var (cc));
+        }
+        // scenes (the current scene is written from the live values)
+        bool anyScene = false; for (int s = 0; s < Block::numScenes; ++s) anyScene = anyScene || (b->scene[s].used && s != currentScene);
+        if (anyScene)
+        {
+            juce::Array<juce::var> sc;
+            for (int s = 0; s < Block::numScenes; ++s)
+            {
+                const bool cur = s == currentScene;
+                if (! cur && ! b->scene[s].used) { sc.add ({}); continue; }
+                auto* so = new juce::DynamicObject(); juce::Array<juce::var> vals;
+                so->setProperty ("on", cur ? b->enabled.load() : b->scene[s].on);
+                for (int i = 0; i < b->numParams(); ++i) vals.add (cur ? b->get (i) : (i < (int) b->scene[s].v.size() ? b->scene[s].v[(size_t) i] : b->get (i)));
+                so->setProperty ("v", vals);
+                sc.add (juce::var (so));
+            }
+            o->setProperty ("scenes", sc);
+        }
         return juce::var (o);
     }
 
@@ -98,6 +139,21 @@ public:
         if (auto* p = v.getProperty ("params", {}).getDynamicObject())
             for (int i = 0; i < b->numParams(); ++i)
                 if (p->hasProperty (b->info.params[(size_t) i].id)) b->set (i, (float) p->getProperty (b->info.params[(size_t) i].id));
+        b->userFile = v.getProperty ("file", "").toString();
+        if (auto* cc = v.getProperty ("cc", {}).getDynamicObject())
+        {
+            b->bypassCC.store ((int) cc->getProperties().getWithDefault ("bypass", -1));
+            for (int i = 0; i < b->numParams(); ++i) b->paramCC[(size_t) i].store ((int) cc->getProperties().getWithDefault (b->info.params[(size_t) i].id, -1));
+        }
+        if (auto* sc = v.getProperty ("scenes", {}).getArray())
+            for (int s = 0; s < juce::jmin (Block::numScenes, sc->size()); ++s)
+            {
+                const auto& so = sc->getReference (s); if (! so.isObject()) continue;
+                auto& d = b->scene[s]; d.used = true; d.on = (bool) so.getProperty ("on", true);
+                d.v.resize ((size_t) b->numParams());
+                for (int i = 0; i < b->numParams(); ++i) d.v[(size_t) i] = b->get (i);
+                if (auto* vals = so.getProperty ("v", {}).getArray()) for (int i = 0; i < juce::jmin (b->numParams(), vals->size()); ++i) d.v[(size_t) i] = (float) vals->getReference (i);
+            }
         return b;
     }
 
@@ -105,6 +161,9 @@ public:
     {
         auto c = std::make_unique<Chain>();
         c->routing.store (v.getProperty ("routing", "series").toString() == "parallel" ? parallel : series);
+        c->tempo.store (juce::jlimit (30.0f, 300.0f, (float) v.getProperty ("tempo", 120.0f)));
+        c->scene = juce::jlimit (0, Block::numScenes - 1, (int) v.getProperty ("scene", 0));
+        if (auto* names = v.getProperty ("sceneNames", {}).getArray()) for (auto& nm : *names) c->sceneNames.add (nm.toString());
         if (auto* arr = v.getProperty ("rows", {}).getArray())
             for (int r = 0; r < juce::jmin (rows, arr->size()); ++r)
             {
@@ -113,7 +172,7 @@ public:
                 c->rowPan[r].store ((float) ro.getProperty ("pan", 0.0f));
                 if (auto* slots = ro.getProperty ("slots", {}).getArray())
                     for (int k = 0; k < juce::jmin (cols, slots->size()); ++k)
-                        c->grid[r][k] = blockFromVar (slots->getReference (k));
+                        { c->grid[r][k] = blockFromVar (slots->getReference (k)); c->adopt (c->grid[r][k].get()); }
             }
         return c;
     }

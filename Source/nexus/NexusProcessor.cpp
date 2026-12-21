@@ -39,6 +39,14 @@ const std::vector<Factory>& factoryRigs()
             {"slots":[{"model":"ember","on":true,"params":{"gain":0.5}},{"model":"cab","on":true,"params":{"model":3,"micA":2}},{"model":"room","on":true,"params":{"mix":0.15}},null,null,null,null,null],"level":0.9,"pan":0.6}]})" },
         { "Doubled Wall", R"({"routing":"series","rows":[{"slots":[{"model":"gate","on":true,"params":{}},{"model":"riot","on":true,"params":{"gain":0.62}},{"model":"cab","on":true,"params":{"model":0}},
             {"model":"doubler","on":true,"params":{"mix":0.7,"spread":0.5}},{"model":"hall","on":true,"params":{"mix":0.12}},null,null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Fury Metal", R"({"routing":"series","rows":[{"slots":[{"model":"gate","on":true,"params":{"thresh":-52}},{"model":"green","on":true,"params":{"drive":0.05,"level":0.85}},{"model":"fury","on":true,"params":{"gain":0.62,"bass":0.5,"mid":0.4,"treble":0.62,"presence":0.6}},{"model":"cab","on":true,"params":{"model":8,"mix":0.3}},{"model":"delay","on":false,"params":{"time":380,"mix":0.2,"sync":3}},{"model":"hall","on":true,"params":{"mix":0.08,"decay":1.2}},null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Plexus Classic", R"({"routing":"series","rows":[{"slots":[{"model":"treble","on":false,"params":{"boost":0.5}},{"model":"plexus","on":true,"params":{"gain":0.7,"bass":0.45,"mid":0.65,"treble":0.6}},{"model":"cab","on":true,"params":{"model":1,"micB":2,"mix":0.35}},{"model":"univibe","on":false,"params":{"rate":1.8}},{"model":"analog","on":false,"params":{"mix":0.25}},{"model":"plate","on":true,"params":{"mix":0.14}},null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Chime Jangle", R"({"routing":"series","rows":[{"slots":[{"model":"opto","on":true,"params":{"reduction":0.4}},{"model":"chime","on":true,"params":{"gain":0.42,"bass":0.45,"mid":0.3,"treble":0.62}},{"model":"cab","on":true,"params":{"model":5,"micB":3,"mix":0.4}},{"model":"tremolo","on":false,"params":{"rate":4.5}},{"model":"dual","on":true,"params":{"left":375,"right":500,"mix":0.22}},{"model":"spring","on":true,"params":{"mix":0.2}},null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Crystal Clean", R"({"routing":"series","rows":[{"slots":[{"model":"comp","on":true,"params":{"thresh":-26,"blend":0.6}},{"model":"crystal","on":true,"params":{"gain":0.3,"bass":0.5,"mid":0.45,"treble":0.6}},{"model":"cab","on":true,"params":{"model":6,"mix":0.4}},{"model":"chorus","on":true,"params":{}},{"model":"tape","on":false,"params":{"time":420,"mix":0.25}},{"model":"spring","on":true,"params":{"mix":0.26}},null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Titan Bass", R"({"routing":"series","rows":[{"slots":[{"model":"opto","on":true,"params":{"reduction":0.5}},{"model":"titan","on":true,"params":{"gain":0.4,"bass":0.6,"mid":0.55,"treble":0.5}},{"model":"cab","on":true,"params":{"model":9,"mix":0.5}},{"model":"octaver","on":false,"params":{}},null,null,null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Rotary Blues", R"({"routing":"series","rows":[{"slots":[{"model":"soloist","on":true,"params":{"gain":0.5}},{"model":"cab","on":true,"params":{"model":2}},{"model":"rotary","on":true,"params":{"speed":0,"depth":0.7,"mix":0.85}},{"model":"spring","on":true,"params":{"mix":0.2}},null,null,null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Ambient Reverse", R"({"routing":"series","rows":[{"slots":[{"model":"swell","on":true,"params":{"attack":320}},{"model":"crystal","on":true,"params":{"gain":0.3}},{"model":"cab","on":true,"params":{"model":6,"micB":3,"mix":0.5}},{"model":"reverse","on":true,"params":{"time":700,"fb":0.3,"mix":0.6}},{"model":"hall","on":true,"params":{"decay":7,"mix":0.5,"shimmer":1}},null,null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
+        { "Octave Fuzz Lead", R"({"routing":"series","rows":[{"slots":[{"model":"octfuzz","on":true,"params":{"fuzz":0.6}},{"model":"plexus","on":true,"params":{"gain":0.45}},{"model":"cab","on":true,"params":{"model":1}},{"model":"analog","on":true,"params":{"mix":0.22}},{"model":"plate","on":true,"params":{"mix":0.15}},null,null,null]},{"slots":[null,null,null,null,null,null,null,null]}]})" },
     };
     return f;
 }
@@ -150,6 +158,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout NexusProcessor::createLayout
     l.add (std::make_unique<F> (juce::ParameterID { "out_gain", 1 }, "Output", juce::NormalisableRange<float> (-36, 12), -6.0f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<F> (juce::ParameterID { "transpose", 1 }, "Transpose", juce::NormalisableRange<float> (-12, 12, 1), 0.0f, juce::AudioParameterFloatAttributes().withLabel ("st")));
     l.add (std::make_unique<B> (juce::ParameterID { "transpose_hq", 1 }, "Smooth Transpose", true));
+    auto db12 = juce::NormalisableRange<float> (-12, 12, 0.1f);
+    l.add (std::make_unique<F> (juce::ParameterID { "geq_low", 1 }, "Global Low", db12, 0.0f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<F> (juce::ParameterID { "geq_mid", 1 }, "Global Mid", db12, 0.0f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<F> (juce::ParameterID { "geq_high", 1 }, "Global High", db12, 0.0f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
+    l.add (std::make_unique<F> (juce::ParameterID { "geq_lowcut", 1 }, "Global Low Cut", juce::NormalisableRange<float> (20, 300, 1, 0.5f), 20.0f, juce::AudioParameterFloatAttributes().withLabel ("Hz")));
+    l.add (std::make_unique<F> (juce::ParameterID { "geq_highcut", 1 }, "Global High Cut", juce::NormalisableRange<float> (3000, 20000, 10, 0.5f), 20000.0f, juce::AudioParameterFloatAttributes().withLabel ("Hz")));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "in_chan", 1 }, "Input Channel", juce::StringArray { "Input 1", "Input 2", "Both" }, 0));
     return l;
 }
@@ -197,13 +211,54 @@ void NexusProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     inGain.prepare (fs); outGain.prepare (fs); muteGain.prepare (fs, 15.0f); muteGain.snap (1.0f);
     inGain.snap (juce::Decibels::decibelsToGain (p ("in_gain"))); outGain.snap (juce::Decibels::decibelsToGain (p ("out_gain")));
     tunerLp.setCutoff (2500.0, fs); tunerLp.reset();
+    for (auto& ch : gEq) for (auto& b : ch) b.reset();
+    for (auto& v : gEqState) v = -999.0f;
+    updateGlobalEq();
     isPrepared = true;
     setLatencySamples (live->latency());
+}
+
+void NexusProcessor::updateGlobalEq()
+{
+    const float v[5] { p ("geq_low"), p ("geq_mid"), p ("geq_high"), p ("geq_lowcut"), p ("geq_highcut") };
+    bool same = true; for (int i = 0; i < 5; ++i) same = same && v[i] == gEqState[i];
+    if (same) return;
+    for (int i = 0; i < 5; ++i) gEqState[i] = v[i];
+    for (auto& ch : gEq)
+    {
+        ch[0].setLowShelf (120.0, v[0], fs); ch[1].setPeak (800.0, 0.7, v[1], fs); ch[2].setHighShelf (5000.0, v[2], fs);
+        ch[3].setHighpass (v[3], 0.7071, fs); ch[4].setLowpass (v[4], 0.7071, fs);
+    }
+}
+
+/** MIDI controllers assigned to blocks (audio thread, graph lock held). */
+void NexusProcessor::applyCCs() noexcept
+{
+    for (int e = 0; e < numCC; ++e)
+    {
+        const int num = ccEvents[e].num, val = ccEvents[e].val;
+        for (auto& row : live->grid)
+            for (auto& b : row)
+            {
+                if (b == nullptr) continue;
+                if (b->bypassCC.load (std::memory_order_relaxed) == num) { b->enabled.store (val >= 64); ++changeCount; }
+                for (int i = 0; i < b->numParams(); ++i)
+                    if (b->paramCC[(size_t) i].load (std::memory_order_relaxed) == num)
+                    {
+                        const auto& sp = b->info.params[(size_t) i];
+                        float v = sp.min + (sp.max - sp.min) * (float) val / 127.0f;
+                        if (sp.isBool) v = val >= 64 ? 1.0f : 0.0f; else if (! sp.choices.isEmpty() || sp.step >= 1.0f) v = std::round (v);
+                        b->set (i, v); ++paramRev;
+                    }
+            }
+    }
+    numCC = 0;
 }
 
 void NexusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    const auto startTicks = juce::Time::getHighResolutionTicks();
     const int total = buffer.getNumSamples(), numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
     runTransport (midi, total);
     midi.clear();
@@ -221,7 +276,10 @@ void NexusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const bool tunerOn = tunerActive.load();
     muteGain.set (tunerOn && tunerMute.load() ? 0.0f : 1.0f);
 
+    updateGlobalEq();
+    const bool eqOn = gEqState[0] != 0.0f || gEqState[1] != 0.0f || gEqState[2] != 0.0f || gEqState[3] > 20.5f || gEqState[4] < 19990.0f;
     const juce::SpinLock::ScopedLockType sl (graphLock);
+    applyCCs();
     float inPeak = 0.0f, outPeak = 0.0f;
     for (int pos = 0; pos < total; pos += maxBlock)
     {
@@ -262,6 +320,13 @@ void NexusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         }
 
         auto lim = [] (float v) noexcept { const float t = 0.84f, av = std::abs (v); if (av <= t) return v; const float o = (av - t) / (1.0f - t); return std::copysign (t + (1.0f - t) * std::tanh (o), v); };
+        if (eqOn)
+            for (int i = 0; i < n; ++i)
+            {
+                double a = l[i], b = outR[i];
+                for (int k = 0; k < 5; ++k) { a = gEq[0][k].process (a); b = gEq[1][k].process (b); }
+                l[i] = (float) a; outR[i] = (float) b;
+            }
         for (int i = 0; i < n; ++i)
         {
             const float g = outGain.next() * muteGain.next();
@@ -273,6 +338,9 @@ void NexusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     meterIn.store (inPeak); meterOut.store (outPeak);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, total);
     pendingLatency.store (live->latency());
+    const double took = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - startTicks);
+    const float load = (float) (took / ((double) total / fs));
+    cpuLoad.store (cpuLoad.load() + 0.08f * (load - cpuLoad.load()));
 }
 
 void NexusProcessor::timerCallback()
@@ -291,6 +359,7 @@ void NexusProcessor::timerCallback()
 void NexusProcessor::loadChain (const juce::var& v)
 {
     auto fresh = Chain::fromVar (v);
+    if (! v.hasProperty ("tempo")) fresh->tempo.store (live->tempo.load());      // older rigs keep the tempo you are at
     if (isPrepared) fresh->prepare (fs, maxBlock);
     std::unique_ptr<Chain> dead;
     {
@@ -307,7 +376,7 @@ void NexusProcessor::setBlock (int row, int col, const juce::String& model)
 {
     if (! juce::isPositiveAndBelow (row, Chain::rows) || ! juce::isPositiveAndBelow (col, Chain::cols)) return;
     std::unique_ptr<Block> b;
-    if (model.isNotEmpty()) { b = createBlock (model); if (b == nullptr) return; if (isPrepared) b->prepareBlock (fs, maxBlock); }
+    if (model.isNotEmpty()) { b = createBlock (model); if (b == nullptr) return; live->adopt (b.get()); if (isPrepared) b->prepareBlock (fs, maxBlock); }
     { const juce::SpinLock::ScopedLockType sl (graphLock); std::swap (live->grid[row][col], b); }
     edited();
 }
@@ -328,6 +397,45 @@ void NexusProcessor::setParam (int row, int col, int param, float value)
 void NexusProcessor::toggleBlock (int row, int col)
 {
     if (auto* b = live->at (row, col)) { b->enabled.store (! b->enabled.load()); edited(); }
+}
+
+void NexusProcessor::setScene (int s)
+{
+    if (s == live->scene || ! juce::isPositiveAndBelow (s, Block::numScenes)) return;
+    live->setScene (s);
+    ++changeCount;
+}
+
+void NexusProcessor::renameScene (int s, const juce::String& name)
+{
+    if (! juce::isPositiveAndBelow (s, Block::numScenes)) return;
+    while (live->sceneNames.size() <= s) live->sceneNames.add ({});
+    live->sceneNames.set (s, name.trim().substring (0, 16));
+    edited();
+}
+
+void NexusProcessor::setBlockFile (int row, int col, const juce::String& path)
+{
+    if (auto* b = live->at (row, col)) { b->userFile = path; b->fileChanged(); edited(); }
+}
+
+void NexusProcessor::clearCC (int row, int col, int param)
+{
+    if (auto* b = live->at (row, col))
+    {
+        if (param < 0) b->bypassCC.store (-1); else if (param < b->numParams()) b->paramCC[(size_t) param].store (-1);
+        edited();
+    }
+}
+
+void NexusProcessor::tapTempo()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001, gap = now - lastTap;
+    lastTap = now;
+    if (gap > 2.0 || gap < 0.15) { tapCount = 1; tapAvg = 0.0; return; }
+    tapAvg = tapCount <= 1 ? gap : tapAvg + (gap - tapAvg) / juce::jmin (tapCount, 4);
+    ++tapCount;
+    setTempo ((float) (std::round (600.0 / tapAvg) / 10.0));
 }
 
 bool NexusProcessor::loadPreset (int index)
@@ -423,7 +531,7 @@ void NexusProcessor::applySection (int index)
     {
         appliedSection = index;
         const auto& snd = s->sections[(size_t) index].sound;
-        if (snd.isObject()) { loadChain (snd); soundLabel = s->name + " - " + s->sections[(size_t) index].name; presets.current = -1; modified = false; }
+        if (snd.isObject()) { loadChain (snd); live->tempo.store ((float) juce::jlimit (30.0, 300.0, s->sectionBpm (index))); soundLabel = s->name + " - " + s->sections[(size_t) index].name; presets.current = -1; modified = false; }
     }
     ++changeCount;
 }
@@ -441,7 +549,24 @@ void NexusProcessor::captureSection (int index)
 void NexusProcessor::handleAsyncUpdate()
 {
     if (const int ms = midiSong.exchange (-1); ms >= 0) loadSong (ms);
-    if (const int pc = midiProgram.exchange (-1); pc >= 0) jumpToSection (pc, false);
+    if (const int pc = midiProgram.exchange (-1); pc >= 0)
+    {
+        if (currentSong() != nullptr) jumpToSection (pc, false);
+        else if (pc < presets.slots.size())                       // no song loaded: program change picks the preset in that slot
+            for (int i = 0; i < (int) presets.entries.size(); ++i) if (presets.entries[(size_t) i].key() == presets.slots[pc]) { loadPreset (i); break; }
+    }
+    if (const int sc = midiScene.exchange (-1); sc >= 0) setScene (juce::jmin (sc, Block::numScenes - 1));
+    if (const int tu = midiTuner.exchange (-1); tu >= 0) { tunerActive.store (tu >= 64); ++changeCount; }
+    if (midiTap.exchange (false)) tapTempo();
+    if (const int cc = learnedCC.exchange (-1); cc >= 0 && learning.load())
+    {
+        const int t = learnTarget.load(), row = t >> 16, col = (t >> 8) & 0xff, param = (t & 0xff) - 1;
+        if (auto* b = live->at (row, col))
+        {
+            if (param < 0) b->bypassCC.store (cc); else if (param < b->numParams()) b->paramCC[(size_t) param].store (cc);
+        }
+        learning.store (false); edited();
+    }
     if (const int w = sectionRequest.load(); w >= 0 && w != appliedSection) applySection (w);
 }
 
@@ -458,13 +583,34 @@ void NexusProcessor::runTransport (juce::MidiBuffer& midi, int n)
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
-        if (m.isMidiClock())       { lastClockSample = sampleCounter + meta.samplePosition; if (follow && extRunning) pos += 1.0 / 24.0; }
+        if (m.isMidiClock())
+        {
+            const juce::int64 at = sampleCounter + meta.samplePosition;
+            const double gap = (double) (at - lastClockSample);
+            if (gap > 0.0 && gap < 0.1 * fs)                         // follow the incoming tempo (for tempo-synced delays)
+            {
+                clockInterval = clockInterval <= 0.0 ? gap : clockInterval + 0.05 * (gap - clockInterval);
+                const float bpm = (float) (60.0 * fs / (24.0 * clockInterval));
+                if (bpm >= 30.0f && bpm <= 300.0f && follow) { const juce::SpinLock::ScopedTryLockType g (graphLock); if (g.isLocked()) live->tempo.store (std::round (bpm * 2.0f) * 0.5f); }
+            }
+            else clockInterval = 0.0;
+            lastClockSample = at; if (follow && extRunning) pos += 1.0 / 24.0;
+        }
         else if (m.isMidiStart())  { if (follow) { extRunning = true; pos = 0.0; playing.store (true); } }
         else if (m.isMidiContinue()) { if (follow) { extRunning = true; playing.store (true); } }
         else if (m.isMidiStop())   { if (follow) { extRunning = false; playing.store (false); } }
         else if (m.isSongPositionPointer()) { if (follow) pos = m.getSongPositionPointerMidiBeat() / 4.0; }
         else if (m.isProgramChange()) { midiProgram.store (m.getProgramChangeNumber()); triggerAsyncUpdate(); }
-        else if (m.isController() && m.getControllerNumber() == 16) { midiSong.store (m.getControllerValue()); triggerAsyncUpdate(); }
+        else if (m.isController())
+        {
+            const int num = m.getControllerNumber(), val = m.getControllerValue();
+            if (learning.load())  { learnedCC.store (num); triggerAsyncUpdate(); }
+            else if (num == 16)   { midiSong.store (val); triggerAsyncUpdate(); }
+            else if (num == 64)   { if (val >= 64) { midiTap.store (true); triggerAsyncUpdate(); } }
+            else if (num == 68)   { midiTuner.store (val); triggerAsyncUpdate(); }
+            else if (num == 69)   { midiScene.store (val); triggerAsyncUpdate(); }
+            else if (numCC < 64)  ccEvents[numCC++] = { num, val };
+        }
     }
     const bool ext = follow && (sampleCounter - lastClockSample) < (juce::int64) (0.5 * fs);
     extClockActive.store (ext);
@@ -517,7 +663,7 @@ juce::var paramsVar (const Block& b)
         const auto& s = b.info.params[(size_t) i];
         juce::Array<juce::var> ch; for (auto& c : s.choices) ch.add (c);
         ps.add (obj ({ { "id", s.id }, { "name", s.name }, { "value", b.get (i) }, { "min", s.min }, { "max", s.max }, { "def", s.def },
-                       { "skew", s.skew }, { "step", s.step }, { "unit", s.unit }, { "choices", ch }, { "bool", s.isBool }, { "text", s.text (b.get (i)) } }));
+                       { "skew", s.skew }, { "step", s.step }, { "unit", s.unit }, { "choices", ch }, { "bool", s.isBool }, { "text", s.text (b.get (i)) }, { "cc", b.paramCC[(size_t) i].load() } }));
     }
     return ps;
 }
@@ -569,7 +715,8 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
                 auto* b = live->at (r, c);
                 if (b == nullptr) { slots.add ({}); continue; }
                 slots.add (obj ({ { "model", b->info.id }, { "name", b->info.name }, { "cat", juce::String (categoryName (b->info.category)) },
-                                  { "colour", b->info.getColour().toDisplayString (false).toLowerCase().paddedLeft ('#', 7) }, { "on", b->enabled.load() }, { "params", paramsVar (*b) } }));
+                                  { "colour", b->info.getColour().toDisplayString (false).toLowerCase().paddedLeft ('#', 7) }, { "on", b->enabled.load() }, { "params", paramsVar (*b) },
+                                  { "cc", b->bypassCC.load() }, { "file", juce::File (b->userFile).getFileName() } }));
             }
             rows.add (obj ({ { "slots", slots }, { "level", live->rowLevel[r].load() }, { "pan", live->rowPan[r].load() } }));
         }
@@ -586,7 +733,9 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
         }
         auto* params = new juce::DynamicObject();
         for (auto* prm : getParameters()) if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm)) params->setProperty (rp->getParameterID(), rp->convertFrom0to1 (rp->getValue()));
-        return obj ({ { "rev", changeCount.load() }, { "preset", presetName() }, { "presetIndex", presets.current }, { "modified", modified },
+        juce::Array<juce::var> sceneList; for (int sc = 0; sc < Block::numScenes; ++sc) sceneList.add (live->sceneName (sc));
+        return obj ({ { "rev", changeCount.load() }, { "prev", paramRev.load() }, { "scene", live->scene }, { "scenes", sceneList }, { "tempo", live->tempo.load() },
+                      { "cpu", cpuLoad.load() }, { "learning", learning.load() }, { "tuner", tunerActive.load() }, { "preset", presetName() }, { "presetIndex", presets.current }, { "modified", modified },
                       { "routing", live->routing.load() == Chain::parallel ? "parallel" : "series" }, { "rows", rows },
                       { "song", song != nullptr ? juce::var (song->name) : juce::var() }, { "songIndex", songIndex },
                       { "section", appliedSection }, { "queued", queuedSection.load() }, { "playing", playing.load() }, { "loop", loopOn.load() },
@@ -618,6 +767,24 @@ juce::var NexusProcessor::remoteRequest (const juce::String& method, const juce:
         if (action == "remove") { setBlock (r, c, {}); return ok(); }
         if (action == "move") { moveBlock (r, c, (int) body.getProperty ("toRow", 0), (int) body.getProperty ("toCol", 0)); return ok(); }
         status = 400; return {};
+    }
+    if (route == "/api/scene" && method == "POST")
+    {
+        if (body.hasProperty ("name")) renameScene ((int) body.getProperty ("scene", live->scene), body.getProperty ("name", "").toString());
+        else setScene ((int) body.getProperty ("scene", 0));
+        return ok();
+    }
+    if (route == "/api/tempo" && method == "POST")
+    {
+        if (body.hasProperty ("bpm")) setTempo ((float) body.getProperty ("bpm", 120.0f)); else tapTempo();
+        return obj ({ { "ok", true }, { "tempo", live->tempo.load() } });
+    }
+    if (route == "/api/learn" && method == "POST")
+    {
+        const auto action = body.getProperty ("action", "start").toString();
+        const int r = (int) body.getProperty ("row", -1), c = (int) body.getProperty ("col", -1), prm = (int) body.getProperty ("param", -1);
+        if (action == "start") startLearn (r, c, prm); else if (action == "cancel") cancelLearn(); else if (action == "clear") clearCC (r, c, prm);
+        return ok();
     }
     if (route == "/api/routing" && method == "POST")
     {

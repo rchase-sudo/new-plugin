@@ -6,6 +6,7 @@
 #include "../dsp/Effects.h"
 #include "../dsp/MultiVoicer.h"
 #include "NexusDSP.h"
+#include "../dsp/Transposer.h"
 #include "BinaryData.h"
 
 namespace nexus
@@ -68,14 +69,42 @@ struct ModelInfo
 class Block
 {
 public:
-    explicit Block (const ModelInfo& m) : info (m), values (new std::atomic<float>[m.params.size() + 1])
+    explicit Block (const ModelInfo& m) : info (m), values (new std::atomic<float>[m.params.size() + 1]), paramCC (new std::atomic<int>[m.params.size() + 1])
     {
-        for (size_t i = 0; i < m.params.size(); ++i) values[i].store (m.params[i].def);
+        for (size_t i = 0; i < m.params.size(); ++i) { values[i].store (m.params[i].def); paramCC[i].store (-1); }
+        static std::atomic<int> nextUid { 1 };
+        uid = nextUid.fetch_add (1);
     }
     virtual ~Block() = default;
 
     const ModelInfo& info;
     std::atomic<bool> enabled { true };
+    int uid = 0;                                   // identity across moves, used by scenes
+    std::atomic<int> bypassCC { -1 };              // MIDI CC that switches this block (-1 = none)
+    std::unique_ptr<std::atomic<int>[]> paramCC;   // MIDI CC per parameter
+    std::atomic<float>* tempo = nullptr;           // global BPM for tempo-synced blocks
+    juce::String userFile;                         // e.g. a loaded impulse response (message thread)
+    virtual void fileChanged() {}
+    float bpm() const noexcept { return tempo != nullptr ? tempo->load (std::memory_order_relaxed) : 120.0f; }
+    /** Delay time for a sync choice (0 = off -> ms). */
+    float syncedMs (float ms, float syncChoice) const noexcept
+    {
+        static const float beats[] { 0.0f, 2.0f, 1.0f, 0.75f, 2.0f / 3.0f, 0.5f, 0.25f };
+        const int k = juce::jlimit (0, 6, (int) std::round (syncChoice));
+        return k == 0 ? ms : 60000.0f / juce::jmax (30.0f, bpm()) * beats[k];
+    }
+
+    // ---- scenes: each block remembers its bypass + settings per scene (message thread) ----
+    static constexpr int numScenes = 8;
+    struct SceneData { bool used = false, on = true; std::vector<float> v; };
+    SceneData scene[numScenes];
+    void storeScene (int s) { auto& d = scene[s]; d.used = true; d.on = enabled.load(); d.v.resize ((size_t) numParams()); for (int i = 0; i < numParams(); ++i) d.v[(size_t) i] = get (i); }
+    void recallScene (int s)
+    {
+        const auto& d = scene[s]; if (! d.used) return;
+        enabled.store (d.on);
+        for (int i = 0; i < juce::jmin (numParams(), (int) d.v.size()); ++i) set (i, d.v[(size_t) i]);
+    }
 
     int numParams() const noexcept { return (int) info.params.size(); }
     float get (int i) const noexcept { return values[(size_t) i].load (std::memory_order_relaxed); }
@@ -244,10 +273,11 @@ class CabBlock final : public Block
 {
 public:
     using Block::Block;
-    static constexpr int numCabs = 5;
+    static constexpr int numCabs = 11, userCab = 10;
     void prepare (double s, int maxBlock) override
     {
-        static const char* const irs[numCabs] { "cab_recto_412_wav", "cab_brit_412_wav", "cab_blues_112_wav", "cab_ember_412_wav", "cab_open_212_wav" };
+        static const char* const irs[numCabs] { "cab_recto_412_wav", "cab_brit_412_wav", "cab_blues_112_wav", "cab_ember_412_wav", "cab_open_212_wav",
+                                                "cab_blue_212_wav", "cab_crystal_212_wav", "cab_tweed_410_wav", "cab_fury_412_wav", "cab_titan_810_wav", "cab_recto_412_wav" };
         juce::dsp::ProcessSpec spec { s, (juce::uint32) maxBlock, 1 };
         for (int i = 0; i < numCabs; ++i)
         {
@@ -261,6 +291,15 @@ public:
         room.prepare (s, 0.3); room.set (0.5f, 0.4f, 1.0f);
         mixS.prepare (s); roomS.prepare (s); level.prepare (s);
         current = juce::roundToInt (get (0)); setMics (-1, -1);
+        ready = true;
+        fileChanged();
+    }
+    /** Loads the user's own impulse response (WAV/AIFF) into the "User IR" slot. Message thread. */
+    void fileChanged() override
+    {
+        const juce::File f (userFile);
+        if (ready && f.existsAsFile())
+            conv[userCab]->loadImpulseResponse (f, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::yes, 0, juce::dsp::Convolution::Normalise::yes);
     }
     void reset() override { for (auto& c : conv) if (c) c->reset(); room.reset(); }
     void process (float* L, float* R, int n) noexcept override
@@ -317,7 +356,7 @@ private:
     std::vector<float> a, b;
     apollo::Biquad eq[2][4], loCut, hiCut; int micType[2] { -1, -1 };
     apollo::Reverb room; Smooth mixS, roomS, level;
-    int current = 0, previous = 0, xf = 0, xfLen = 2048;
+    int current = 0, previous = 0, xf = 0, xfLen = 2048; bool ready = false;
 };
 
 template <typename Fx>
@@ -430,14 +469,14 @@ class DigitalDelayBlock final : public StereoFxBlock<apollo::Delay>
 {
 public:
     using StereoFxBlock::StereoFxBlock;
-    void process (float* L, float* R, int n) noexcept override { fx.setTone (get (3)); fx.set (get (0), get (1), get (2), get (4) > 0.5f); loop (L, R, n); }
+    void process (float* L, float* R, int n) noexcept override { fx.setTone (get (3)); fx.set (syncedMs (get (0), get (5)), get (1), get (2), get (4) > 0.5f); loop (L, R, n); }
 };
 
 class TapeDelayBlock final : public StereoFxBlock<apollo::TapeDelay>
 {
 public:
     TapeDelayBlock (const ModelInfo& m, bool analogMode) : StereoFxBlock (m), analog (analogMode) {}
-    void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1), get (2), get (3), get (4), analog); loop (L, R, n); }
+    void process (float* L, float* R, int n) noexcept override { fx.set (syncedMs (get (0), get (5)), get (1), get (2), get (3), get (4), analog); loop (L, R, n); }
 private:
     bool analog;
 };
@@ -479,6 +518,70 @@ private:
     Smooth g, pan;
 };
 
+class RotaryBlock final : public StereoFxBlock<apollo::Rotary>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0) > 0.5f, get (1), get (2)); loop (L, R, n); } };
+
+class UniVibeBlock final : public StereoFxBlock<apollo::UniVibe>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1), get (2) < 0.5f); loop (L, R, n); } };
+
+class AutoSwellBlock final : public StereoFxBlock<apollo::AutoSwell>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1)); loop (L, R, n); } };
+
+class ReverseDelayBlock final : public StereoFxBlock<apollo::ReverseDelay>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (syncedMs (get (0), get (3)), get (1), get (2)); loop (L, R, n); } };
+
+class DualDelayBlock final : public StereoFxBlock<apollo::DualDelay>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1), get (2), get (3), get (4)); loop (L, R, n); } };
+
+class BitCrusherBlock final : public StereoFxBlock<apollo::BitCrusher>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1), get (2)); loop (L, R, n); } };
+
+class RingModBlock final : public StereoFxBlock<apollo::RingMod>
+{ public: using StereoFxBlock::StereoFxBlock; void process (float* L, float* R, int n) noexcept override { fx.set (get (0), get (1)); loop (L, R, n); } };
+
+class OptoCompBlock final : public Block
+{
+public:
+    using Block::Block;
+    void prepare (double s, int) override { c.prepare (s); }
+    void reset() override { c.reset(); }
+    void process (float* L, float* R, int n) noexcept override { c.set (get (0), get (1), get (2)); monoRun (L, R, n, [&] (float x) { return c.process (x); }); }
+private:
+    apollo::OptoComp c;
+};
+
+/** Looper: Record / Play / Overdub / Stop switch plus Clear. Sits wherever you put it in the path. */
+class LooperBlock final : public Block
+{
+public:
+    using Block::Block;
+    void prepare (double s, int) override { lp.prepare (s); }
+    void process (float* L, float* R, int n) noexcept override
+    {
+        lp.set ((int) std::round (get (0)), get (2) > 0.5f, get (1));
+        for (int i = 0; i < n; ++i) lp.process (L[i], R[i], L[i], R[i]);
+    }
+private:
+    apollo::Looper lp;
+};
+
+/** Pitch shifter: a fixed interval blended with the dry note (drop-tune one block, or a whammy-style harmony). */
+class PitchBlock final : public Block
+{
+public:
+    using Block::Block;
+    void prepare (double s, int) override { t.prepare (s, true); mix.prepare (s); dry.prepare ((int) (0.2 * s)); }
+    void reset() override { t.reset(); dry.reset(); }
+    void process (float* L, float* R, int n) noexcept override
+    {
+        t.setSemitones (std::round (get (0))); mix.set (get (1));
+        const int lat = t.latency();
+        monoRun (L, R, n, [&] (float x) { dry.push (x); const float w = t.process (x), m = mix.next(); return (1.0f - m) * dry.at (lat) + m * w; });
+    }
+private:
+    apollo::Transposer t; apollo::Smooth mix; apollo::DelayLine dry;
+};
+
 //==============================================================================
 /** Every model, in picker order. */
 inline const std::vector<ModelInfo>& catalog()
@@ -499,10 +602,15 @@ inline const std::vector<ModelInfo>& catalog()
         };
         const juce::StringArray mics { "Dynamic", "Dynamic Off-Axis", "Ribbon", "Condenser" };
         std::vector<ModelInfo> v;
+        const juce::StringArray sync { "Off", "1/2", "1/4", "1/8 dotted", "1/4 triplet", "1/8", "1/16" };
         v.push_back ({ "gate", "Noise Gate", "Closes between notes so high gain stays quiet.", Category::Dynamics, { P ("thresh", "Threshold", -90, -20, -58, "dB") } });
         v.push_back ({ "comp", "Compressor", "Evens out your dynamics and adds sustain.", Category::Dynamics,
             { P ("thresh", "Threshold", -50, 0, -24, "dB"), P ("ratio", "Ratio", 1, 20, 4, ":1", 0.5f), P ("attack", "Attack", 0.2f, 60, 12, "ms", 0.5f),
               P ("release", "Release", 20, 600, 150, "ms", 0.5f), P ("level", "Level", 0, 24, 6, "dB"), P ("blend", "Blend", 0, 1, 1, "%") } });
+        v.push_back ({ "opto", "Opto Compressor", "Smooth, musical levelling (LA-2A style).", Category::Dynamics,
+            { P ("reduction", "Peak Reduction", 0, 1, 0.45f), P ("gain", "Gain", 0, 24, 6, "dB"), P ("mix", "Mix", 0, 1, 1, "%") } });
+        v.push_back ({ "swell", "Auto Swell", "Every note fades in, like riding the volume knob.", Category::Dynamics,
+            { P ("attack", "Attack", 20, 1500, 280, "ms", 0.5f), P ("sens", "Sensitivity", -60, -15, -38, "dB") } });
         v.push_back ({ "boost", "Clean Boost", "Pushes the amp harder without adding its own dirt.", Category::Drive, { P ("gain", "Boost", 0, 20, 8, "dB"), P ("tone", "Tone", 0, 1, 0.5f) } });
         v.push_back ({ "green", "Green Drive", "Mid-humped overdrive, tightens the low end (TS-style).", Category::Drive,
             { P ("drive", "Drive", 0, 1, 0.3f), P ("tone", "Tone", 0, 1, 0.55f), P ("level", "Level", 0, 1, 0.7f) }, false, 0xff3fcf8a });
@@ -510,14 +618,27 @@ inline const std::vector<ModelInfo>& catalog()
             { P ("gain", "Gain", 0, 1, 0.35f), P ("treble", "Treble", 0, 1, 0.5f), P ("level", "Output", 0, 1, 0.55f) }, false, 0xffe3b23c });
         v.push_back ({ "dist", "Op-Amp Distortion", "Gritty, hard-clipped distortion with a filter knob.", Category::Drive,
             { P ("dist", "Distortion", 0, 1, 0.5f), P ("filter", "Filter", 0, 1, 0.4f), P ("level", "Level", 0, 1, 0.6f) } });
+        v.push_back ({ "treble", "Treble Booster", "Germanium boost that pushes the upper mids (Rangemaster style).", Category::Drive,
+            { P ("boost", "Boost", 0, 1, 0.6f), P ("range", "Range", 0, 1, 0.4f), P ("level", "Level", 0, 1, 0.6f) } });
+        v.push_back ({ "octfuzz", "Octave Fuzz", "Fuzz with a ringing octave above (Octavia style).", Category::Drive,
+            { P ("fuzz", "Fuzz", 0, 1, 0.6f), P ("tone", "Tone", 0, 1, 0.5f), P ("level", "Level", 0, 1, 0.55f) } });
         v.push_back ({ "fuzz", "Silicon Fuzz", "Thick, sustaining fuzz with a scooped tone control.", Category::Drive,
             { P ("sustain", "Sustain", 0, 1, 0.6f), P ("tone", "Tone", 0, 1, 0.5f), P ("level", "Volume", 0, 1, 0.55f) } });
         v.push_back (amp ("riot", "Riot", "High-gain, voiced after a Mesa Dual Rectifier.", 0.6f));
         v.push_back (amp ("cathedral", "Cathedral", "British crunch and lead, voiced after a Marshall JCM800.", 0.55f));
         v.push_back (amp ("soloist", "Soloist", "Chimey clean to breakup, voiced after a Fender Blues Junior.", 0.3f));
         v.push_back (amp ("ember", "Ember", "Thick, mid-forward British gain, voiced after an Orange Rockerverb.", 0.6f));
+        v.push_back (amp ("fury", "Fury", "Very high gain with a tight low end, voiced after a Peavey 5150.", 0.6f));
+        v.push_back (amp ("plexus", "Plexus", "Classic rock roar from the power amp, voiced after a Marshall Plexi.", 0.7f));
+        {
+            auto chime = amp ("chime", "Chime", "Bright, jangly breakup, voiced after a Vox AC30 Top Boost.", 0.45f);
+            chime.params[2].name = "Cut"; chime.params[2].def = 0.35f;
+            v.push_back (chime);
+        }
+        v.push_back (amp ("crystal", "Crystal", "Loud, sparkling clean with scooped mids, voiced after a Fender Twin.", 0.35f));
+        v.push_back (amp ("titan", "Titan Bass", "Big, punchy bass amp, voiced after an Ampeg SVT.", 0.4f));
         v.push_back ({ "cab", "Cabinet", "Speaker cabinet with two mics and room.", Category::Cab,
-            { C ("model", "Cabinet", { "4x12 Riot", "4x12 Cathedral", "1x12 Soloist", "4x12 Ember", "2x12 Open Back" }, 0),
+            { C ("model", "Cabinet", { "4x12 Riot", "4x12 Cathedral", "1x12 Soloist", "4x12 Ember", "2x12 Open Back", "2x12 Chime Blue", "2x12 Crystal", "4x10 Tweed", "4x12 Fury", "8x10 Titan Bass", "User IR" }, 0),
               C ("micA", "Mic A", mics, 0), C ("micB", "Mic B", mics, 3), P ("mix", "Mic Mix", 0, 1, 0.3f, "%"), P ("room", "Room", 0, 1, 0.12f, "%"),
               P ("locut", "Low Cut", 20, 300, 70, "Hz", 0.4f), P ("hicut", "High Cut", 2500, 20000, 12000, "Hz", 0.6f), P ("level", "Level", -12, 12, 0, "dB") } });
         v.push_back ({ "chorus", "Chorus", "Lush stereo chorus.", Category::Modulation,
@@ -531,6 +652,16 @@ inline const std::vector<ModelInfo>& catalog()
         v.push_back ({ "vibrato", "Vibrato", "Pitch wobble.", Category::Modulation, { P ("rate", "Rate", 0.5f, 10, 5, "Hz", 0.5f), P ("depth", "Depth", 0, 1, 0.4f) } });
         v.push_back ({ "doubler", "Doubler", "Two extra takes spread left and right.", Category::Modulation,
             { P ("mix", "Mix", 0, 1, 0.6f, "%"), P ("spread", "Spread", 0, 1, 0.45f), P ("detune", "Detune", 0, 1, 0.35f) }, false, 0xff4fd1d9 });
+        v.push_back ({ "rotary", "Rotary Speaker", "Spinning horn and drum, slow or fast.", Category::Modulation,
+            { C ("speed", "Speed", { "Slow", "Fast" }, 0), P ("depth", "Depth", 0, 1, 0.7f), P ("mix", "Mix", 0, 1, 1, "%") } });
+        v.push_back ({ "univibe", "Vibe", "Throbbing, lopsided phase swirl (Uni-Vibe style).", Category::Modulation,
+            { P ("rate", "Rate", 0.3f, 10, 2.2f, "Hz", 0.5f), P ("depth", "Depth", 0, 1, 0.7f), C ("mode", "Mode", { "Chorus", "Vibrato" }, 0) } });
+        v.push_back ({ "ringmod", "Ring Modulator", "Bell-like and robotic tones.", Category::Modulation,
+            { P ("freq", "Frequency", 20, 2000, 220, "Hz", 0.4f), P ("mix", "Mix", 0, 1, 0.5f, "%") } });
+        v.push_back ({ "crusher", "Bit Crusher", "Lo-fi bit depth and sample rate reduction.", Category::Filter,
+            { P ("bits", "Bits", 2, 16, 8, "", 1, 1), P ("rate", "Sample Rate", 500, 48000, 8000, "Hz", 0.35f), P ("mix", "Mix", 0, 1, 1, "%") } });
+        v.push_back ({ "pitch", "Pitch Shifter", "Shift by a fixed interval and blend with the dry note.", Category::Pitch,
+            { P ("semi", "Interval", -24, 24, -12, "st", 1, 1), P ("mix", "Mix", 0, 1, 1, "%") } });
         v.push_back ({ "harmony", "Harmony", "Up to two pitch-shifted voices.", Category::Pitch,
             { P ("semi1", "Voice 1", -24, 24, -12, "st", 1, 1), P ("level1", "Level 1", 0, 1, 0.6f), P ("semi2", "Voice 2", -24, 24, 7, "st", 1, 1), P ("level2", "Level 2", 0, 1, 0),
               P ("dry", "Dry", 0, 1, 1) } });
@@ -552,11 +683,17 @@ inline const std::vector<ModelInfo>& catalog()
             { P ("locut", "Low Cut", 20, 400, 60, "Hz", 0.4f), P ("low", "Low", -12, 12, 0, "dB"), P ("midf", "Mid Freq", 200, 5000, 800, "Hz", 0.4f), P ("mid", "Mid", -12, 12, 0, "dB"),
               P ("q", "Mid Q", 0.3f, 4, 0.9f, "", 0.6f), P ("high", "High", -12, 12, 0, "dB"), P ("hicut", "High Cut", 2000, 20000, 14000, "Hz", 0.6f) } });
         v.push_back ({ "delay", "Digital Delay", "Clean stereo repeats, optional ping-pong.", Category::Delay,
-            { P ("time", "Time", 20, 1500, 380, "ms", 0.5f), P ("fb", "Repeats", 0, 0.95f, 0.32f, "%"), P ("mix", "Mix", 0, 1, 0.25f, "%"), P ("tone", "Tone", 0, 1, 0.45f), B ("ping", "Ping Pong", false) }, true });
+            { P ("time", "Time", 20, 1500, 380, "ms", 0.5f), P ("fb", "Repeats", 0, 0.95f, 0.32f, "%"), P ("mix", "Mix", 0, 1, 0.25f, "%"), P ("tone", "Tone", 0, 1, 0.45f), B ("ping", "Ping Pong", false),
+              C ("sync", "Tempo Sync", sync, 0) }, true });
         v.push_back ({ "tape", "Tape Delay", "Warm, wobbly repeats that darken and saturate.", Category::Delay,
-            { P ("time", "Time", 40, 2000, 420, "ms", 0.5f), P ("fb", "Repeats", 0, 1.05f, 0.4f, "%"), P ("mix", "Mix", 0, 1, 0.3f, "%"), P ("age", "Age", 0, 1, 0.4f), P ("wow", "Wow & Flutter", 0, 1, 0.45f) }, true });
+            { P ("time", "Time", 40, 2000, 420, "ms", 0.5f), P ("fb", "Repeats", 0, 1.05f, 0.4f, "%"), P ("mix", "Mix", 0, 1, 0.3f, "%"), P ("age", "Age", 0, 1, 0.4f), P ("wow", "Wow & Flutter", 0, 1, 0.45f), C ("sync", "Tempo Sync", sync, 0) }, true });
         v.push_back ({ "analog", "Analog Delay", "Dark, soft bucket-brigade style repeats.", Category::Delay,
-            { P ("time", "Time", 30, 800, 320, "ms", 0.5f), P ("fb", "Repeats", 0, 1.05f, 0.45f, "%"), P ("mix", "Mix", 0, 1, 0.3f, "%"), P ("age", "Darkness", 0, 1, 0.5f), P ("wow", "Modulation", 0, 1, 0.2f) }, true });
+            { P ("time", "Time", 30, 800, 320, "ms", 0.5f), P ("fb", "Repeats", 0, 1.05f, 0.45f, "%"), P ("mix", "Mix", 0, 1, 0.3f, "%"), P ("age", "Darkness", 0, 1, 0.5f), P ("wow", "Modulation", 0, 1, 0.2f), C ("sync", "Tempo Sync", sync, 0) }, true });
+        v.push_back ({ "reverse", "Reverse Delay", "What you play comes back backwards.", Category::Delay,
+            { P ("time", "Time", 100, 2000, 600, "ms", 0.5f), P ("fb", "Repeats", 0, 0.9f, 0.15f, "%"), P ("mix", "Mix", 0, 1, 0.5f, "%"), C ("sync", "Tempo Sync", sync, 0) }, true });
+        v.push_back ({ "dual", "Dual Delay", "Separate left and right delay times with cross-feedback.", Category::Delay,
+            { P ("left", "Left Time", 20, 2000, 375, "ms", 0.5f), P ("right", "Right Time", 20, 2000, 500, "ms", 0.5f), P ("fb", "Repeats", 0, 0.95f, 0.35f, "%"),
+              P ("cross", "Cross", 0, 1, 0.3f, "%"), P ("mix", "Mix", 0, 1, 0.28f, "%") }, true });
         v.push_back ({ "hall", "Hall Reverb", "Big, smooth hall with optional shimmer.", Category::Reverb,
             { P ("decay", "Decay", 0.3f, 8, 2.2f, "s", 0.5f), P ("tone", "Tone", 0, 1, 0.5f), P ("mix", "Mix", 0, 1, 0.25f, "%"), B ("shimmer", "Shimmer", false) }, true });
         v.push_back ({ "plate", "Plate Reverb", "Bright, dense studio plate.", Category::Reverb,
@@ -565,6 +702,8 @@ inline const std::vector<ModelInfo>& catalog()
             { P ("decay", "Decay", 0.2f, 3, 0.7f, "s", 0.5f), P ("tone", "Tone", 0, 1, 0.5f), P ("mix", "Mix", 0, 1, 0.2f, "%") }, true });
         v.push_back ({ "spring", "Spring Reverb", "Surfy amp-style spring tank.", Category::Reverb,
             { P ("decay", "Dwell", 0, 1, 0.5f), P ("tone", "Tone", 0, 1, 0.5f), P ("mix", "Mix", 0, 1, 0.3f, "%") }, true });
+        v.push_back ({ "looper", "Looper", "Record a part and play over it. Up to 60 seconds.", Category::Utility,
+            { C ("state", "Transport", { "Stop", "Record", "Play", "Overdub" }, 0), P ("level", "Loop Level", 0, 1.5f, 1.0f), B ("clear", "Clear", false) } });
         v.push_back ({ "volume", "Volume / Pan", "Level and stereo position.", Category::Utility, { P ("gain", "Level", -60, 12, 0, "dB"), P ("pan", "Pan", -1, 1, 0) } });
         return v;
     }();
@@ -593,6 +732,23 @@ inline std::unique_ptr<Block> createBlock (const juce::String& id)
     if (id == "cathedral") return std::make_unique<AmpBlock> (i, apollo::AmpType::Brit);
     if (id == "soloist")   return std::make_unique<AmpBlock> (i, apollo::AmpType::Blues);
     if (id == "ember")     return std::make_unique<AmpBlock> (i, apollo::AmpType::Ember);
+    if (id == "fury")      return std::make_unique<AmpBlock> (i, apollo::AmpType::Fury);
+    if (id == "plexus")    return std::make_unique<AmpBlock> (i, apollo::AmpType::Plexus);
+    if (id == "chime")     return std::make_unique<AmpBlock> (i, apollo::AmpType::Chime);
+    if (id == "crystal")   return std::make_unique<AmpBlock> (i, apollo::AmpType::Crystal);
+    if (id == "titan")     return std::make_unique<AmpBlock> (i, apollo::AmpType::Titan);
+    if (id == "opto")      return std::make_unique<OptoCompBlock> (i);
+    if (id == "swell")     return std::make_unique<AutoSwellBlock> (i);
+    if (id == "treble")    return std::make_unique<DriveBlock<apollo::TrebleBooster>> (i);
+    if (id == "octfuzz")   return std::make_unique<DriveBlock<apollo::OctaveFuzz>> (i);
+    if (id == "rotary")    return std::make_unique<RotaryBlock> (i);
+    if (id == "univibe")   return std::make_unique<UniVibeBlock> (i);
+    if (id == "ringmod")   return std::make_unique<RingModBlock> (i);
+    if (id == "crusher")   return std::make_unique<BitCrusherBlock> (i);
+    if (id == "pitch")     return std::make_unique<PitchBlock> (i);
+    if (id == "reverse")   return std::make_unique<ReverseDelayBlock> (i);
+    if (id == "dual")      return std::make_unique<DualDelayBlock> (i);
+    if (id == "looper")    return std::make_unique<LooperBlock> (i);
     if (id == "cab")       return std::make_unique<CabBlock> (i);
     if (id == "chorus")    return std::make_unique<ChorusBlock> (i);
     if (id == "phaser")    return std::make_unique<PhaserBlock> (i);

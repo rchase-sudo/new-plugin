@@ -79,6 +79,13 @@ h2 { font: 700 13px "Text"; letter-spacing: .22em; color: var(--gold); text-tran
 .sec .fill { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--c, var(--gold)); width: 0; }
 .sec .nosound { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: var(--faint); }
 @keyframes pulse { from { opacity: .4 } to { opacity: 1 } }
+.scenes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin: 14px 0 6px; }
+.scn { border: 1px solid #2a2d3a; background: #12141c; color: #d9dbe4; border-radius: 12px; padding: 12px 4px 10px; font: 600 11px Text; letter-spacing: .08em; text-transform: uppercase; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scn b { display: block; font: 700 20px Display, Text; color: #c9a24a; letter-spacing: 0; margin-bottom: 2px; }
+.scn.on { background: #c9a24a; border-color: #c9a24a; color: #15110a; } .scn.on b { color: #15110a; }
+.tempo { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; }
+.tempo .bpm { font: 700 20px Display, Text; color: #fff; min-width: 84px; }
+@media (max-width: 700px) { .scenes { grid-template-columns: repeat(4, 1fr); } }
 .stomps { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
 .stomp { height: 92px; border-radius: 12px; border: 1px solid #ffffff1c; background-size: cover; background-position: center 38%; position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: 8px 10px; font: 700 12px "Text"; letter-spacing: .14em; text-shadow: 0 1px 4px #000; }
 .stomp::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, #000c); }
@@ -284,6 +291,7 @@ async function poll() {
     $("#dot").classList.add("on"); $("#connText").textContent = "Connected";
     $("#mIn").style.width = Math.min(100, S.meterIn * 100) + "%"; $("#mOut").style.width = Math.min(100, S.meterOut * 100) + "%";
     if (S.rev !== lastRev) { lastRev = S.rev; await refreshLists(); render(true); } else render(false);
+    liveBits();
   } catch (e) {
     if (++failures > 2) { $("#dot").classList.remove("on"); $("#connText").textContent = "Reconnecting…"; }
   }
@@ -314,6 +322,31 @@ const blockAt = (r, c) => S?.rows?.[r]?.slots?.[c] || null;
 const allBlocks = () => { const out = []; (S?.rows || []).forEach((row, r) => row.slots.forEach((b, c) => { if (b) out.push({ ...b, r, c }); })); return out; };
 const ART = { green: "green", harmony: "green", octaver: "green", comp: "blue", gate: "blue", boost: "blue", dist: "red", gold: "gold", chorus: "blue2", flanger: "blue2", vibrato: "blue2",
   delay: "orange", tape: "orange", analog: "orange", tremolo: "orange", hall: "purple", plate: "purple", room: "purple", spring: "purple", fuzz: "purple", doubler: "teal", phaser: "teal", wah: "teal" };
+Object.assign(ART, { opto: "blue", swell: "blue", treble: "red", octfuzz: "red", crusher: "red", rotary: "teal", univibe: "teal", ringmod: "teal", pitch: "teal", reverse: "orange", dual: "orange", looper: "orange" });
+function sceneStrip() {
+  const wrap = h(`<div><div class="scenes"></div><div class="tempo"><span class="muted">TEMPO</span><span class="bpm" id="bpmText"></span>
+    <button class="btn sm" id="bpmDown">&minus;</button><button class="btn sm" id="bpmUp">+</button><button class="btn gold sm" id="tapBtn">TAP</button>
+    <span class="grow"></span><span class="muted" id="cpuText"></span><button class="btn sm" id="tunerBtn">Tuner</button></div></div>`);
+  const sc = wrap.querySelector(".scenes");
+  (S.scenes || []).forEach((name, i) => {
+    const b = h(`<button class="scn ${i === S.scene ? "on" : ""}" data-i="${i}"><b>${String.fromCharCode(65 + i)}</b>${esc(/^Scene [A-H]$/.test(name) ? "Scene" : name)}</button>`);
+    let timer = null, long = false;
+    b.addEventListener("pointerdown", () => { long = false; timer = setTimeout(() => { long = true; const n = prompt("Scene name", name); if (n !== null) api("scene", { scene: i, name: n }); }, 600); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, () => clearTimeout(timer)));
+    b.onclick = () => { if (long) return; api("scene", { scene: i }); document.querySelectorAll(".scn").forEach(x => x.classList.toggle("on", +x.dataset.i === i)); };
+    sc.append(b);
+  });
+  wrap.querySelector("#tapBtn").addEventListener("pointerdown", () => api("tempo", {}).then(r => { if (r && r.tempo) S.tempo = r.tempo; liveBits(); }));
+  wrap.querySelector("#bpmDown").onclick = () => api("tempo", { bpm: Math.round(S.tempo) - 1 }).then(r => { S.tempo = r.tempo; liveBits(); });
+  wrap.querySelector("#bpmUp").onclick = () => api("tempo", { bpm: Math.round(S.tempo) + 1 }).then(r => { S.tempo = r.tempo; liveBits(); });
+  wrap.querySelector("#tunerBtn").onclick = () => toast("The tuner shows on the computer screen. From a MIDI pedal: CC 68.");
+  return wrap;
+}
+function liveBits() {
+  document.querySelectorAll("#bpmText").forEach(x => x.textContent = (+S.tempo).toFixed(1) + " BPM");
+  document.querySelectorAll("#cpuText").forEach(x => x.textContent = "CPU " + Math.round((S.cpu || 0) * 100) + "%");
+  document.querySelectorAll(".scn").forEach(x => x.classList.toggle("on", +x.dataset.i === S.scene));
+}
 const toggleBlock = (r, c) => api("block", { action: "toggle", row: r, col: c });
 
 function renderLive(full) {
@@ -342,6 +375,8 @@ function renderLive(full) {
     </div>`);
     el.append(ctl);
     el.append(h(`<div class="sections" id="secs"></div>`));
+    el.append(h(`<h2>Scenes</h2>`));
+    el.append(sceneStrip());
     el.append(h(`<h2>Pedals</h2>`));
     const st = h(`<div class="stomps"></div>`);
     allBlocks().filter(b => b.cat !== "Cab").forEach(b => {
@@ -438,6 +473,8 @@ function renderRig(full) {
     $("#rPar").onclick = () => api("routing", { mode: "parallel" });
     $("#rigCapture").onclick = async () => { if (S.section < 0) return toast("Load a song first"); await api("section", { action: "capture", section: S.section }); toast("Saved to section"); };
     $("#rigSave").onclick = () => savePresetAs();
+    el.append(sceneStrip());
+    el.lastChild.style.marginBottom = "14px";
     const grid = h(`<div class="ngrid"></div>`);
     for (let r = 0; r < 2; r++) {
       const row = h(`<div class="nrow"><div class="nlabel">${r ? "B" : "A"}</div></div>`);
@@ -767,6 +804,20 @@ function renderSetup() {
     lv.append(r2);
   });
   el.append(lv);
+  el.append(h(`<h2>Global EQ</h2>`));
+  const ge = h(`<div class="panel"><div class="muted" style="margin-bottom:8px">Shapes the final output of every preset. Use it to fit the room or the PA.</div></div>`);
+  [["geq_lowcut", "Low cut", 20, 300, 1, "Hz"], ["geq_low", "Low", -12, 12, 0.5, "dB"], ["geq_mid", "Mid", -12, 12, 0.5, "dB"], ["geq_high", "High", -12, 12, 0.5, "dB"], ["geq_highcut", "High cut", 3000, 20000, 100, "Hz"]].forEach(([id, n, mn, mx, st, u]) => {
+    const v0 = S.params[id] ?? 0;
+    const r2 = h(`<div class="ctl"><label>${n}</label><input type="range" min="${mn}" max="${mx}" step="${st}" value="${v0}"><output>${(+v0).toFixed(st < 1 ? 1 : 0)} ${u}</output></div>`);
+    r2.querySelector("input").oninput = (e) => { r2.querySelector("output").textContent = (+e.target.value).toFixed(st < 1 ? 1 : 0) + " " + u; setParam(id, +e.target.value); };
+    ge.append(r2);
+  });
+  el.append(ge);
+  el.append(h(`<h2>MIDI foot controllers</h2>`));
+  el.append(h(`<div class="panel muted" style="line-height:1.7">
+    <b style="color:#fff">Program Change 0-127:</b> the preset in that slot (with no song loaded).<br>
+    <b style="color:#fff">CC 69, value 0-7:</b> scene A-H. <b style="color:#fff">CC 64:</b> tap tempo. <b style="color:#fff">CC 68:</b> tuner.<br>
+    <b style="color:#fff">Any other CC:</b> on the computer, right-click a block or a knob and assign it, for stomp switches and expression pedals (wah, volume, delay mix).</div>`));
   el.append(h(`<h2>MIDI from Playback</h2>`));
   el.append(h(`<div class="panel muted" style="line-height:1.7">
     <b style="color:#fff">Clock + Song Position:</b> follows the timeline (sections switch on the downbeat).<br>

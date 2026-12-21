@@ -280,4 +280,268 @@ public:
 private:
     double fs = 48000.0; float d = 1, lo = 0.6f, hi = 0; DelayLine line; PitchVoice down, up; OnePole lp;
 };
+
+/** Rotary speaker: horn and drum spin at different speeds with Doppler pitch wobble and amplitude swirl;
+    the speed switch ramps up and down like the real motors. */
+class Rotary
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate; for (auto& l : line) l.prepare ((int) (0.01 * fs));
+        xl.setCutoff (800.0, fs); xh.setCutoff (800.0, fs); mixS.prepare (fs); reset();
+    }
+    void reset() noexcept { for (auto& l : line) l.reset(); xl.reset(); xh.reset(); ph = pd = 0.0; hornHz = 0.8; drumHz = 0.7; }
+    void set (bool fast, float depth, float mix) noexcept { tgtHorn = fast ? 6.7 : 0.8; tgtDrum = fast ? 5.7 : 0.66; dep = depth; mixS.set (mix); }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        hornHz += (tgtHorn - hornHz) * (1.0 / (0.9 * fs)); drumHz += (tgtDrum - drumHz) * (1.0 / (2.8 * fs));   // drum is heavier
+        ph += hornHz / fs; if (ph >= 1.0) ph -= 1.0; pd += drumHz / fs; if (pd >= 1.0) pd -= 1.0;
+        const float in = 0.5f * (inL + inR);
+        const float lo = (float) xl.lp ((double) in), hi = (float) xh.hp ((double) in);
+        line[0].push (hi); line[1].push (lo);
+        const float sh = (float) std::sin (2.0 * kPi * ph), ch = (float) std::cos (2.0 * kPi * ph);
+        const float sd = (float) std::sin (2.0 * kPi * pd);
+        const float base = 0.0012f * (float) fs, sw = dep * 0.0007f * (float) fs;
+        const float hL = line[0].readHermite (base + sw * sh) * (1.0f + 0.45f * dep * ch);
+        const float hR = line[0].readHermite (base - sw * sh) * (1.0f - 0.45f * dep * ch);
+        const float d = line[1].readHermite (base + 0.4f * sw * sd) * (1.0f + 0.25f * dep * sd);
+        const float m = mixS.next();
+        outL = inL * (1.0f - m) + m * (hL + d); outR = inR * (1.0f - m) + m * (hR + d);
+    }
+private:
+    double fs = 48000.0, ph = 0, pd = 0, hornHz = 0.8, drumHz = 0.7, tgtHorn = 0.8, tgtDrum = 0.66; float dep = 0.7f;
+    DelayLine line[2]; OnePole xl, xh; Smooth mixS;
+};
+
+/** Uni-Vibe: four staggered phase stages driven by a lamp-like (lopsided) LFO. Chorus mode mixes in the dry signal. */
+class UniVibe
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; lamp.setCutoff (9.0, fs); reset(); }
+    void reset() noexcept { for (auto& ch : z) for (auto& v : ch) v = 0.0f; phase = 0.0; lamp.reset(); }
+    void set (float rateHz, float depth, bool chorusMode) noexcept { inc = rateHz / fs; dep = depth; chorus = chorusMode; }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        phase += inc; if (phase >= 1.0) phase -= 1.0;
+        const double raw = 0.5 + 0.5 * std::sin (2.0 * kPi * phase);
+        const double l = lamp.lp (raw * raw);                                     // bulb brightens fast, dims slowly
+        static const double centre[4] { 78.0, 240.0, 640.0, 2300.0 };              // the four staggered capacitors
+        float a[4];
+        for (int i = 0; i < 4; ++i) { const double f = centre[i] * std::pow (5.5, (double) dep * l); const double t = std::tan (kPi * std::min (f, fs * 0.45) / fs); a[i] = (float) ((1.0 - t) / (1.0 + t)); }
+        auto run = [&] (float x, float* zz) { float v = x; for (int i = 0; i < 4; ++i) { const float y = -a[i] * v + zz[i]; zz[i] = v + a[i] * y; v = y; } return v; };
+        const float wl = run (inL, z[0]), wr = run (inR, z[1]);
+        if (chorus) { outL = 0.6f * (inL + wl); outR = 0.6f * (inR + wr); } else { outL = wl; outR = wr; }
+    }
+private:
+    double fs = 48000.0, phase = 0.0, inc = 0.0; float dep = 0.7f, z[2][4] {}; bool chorus = true; OnePole lamp;
+};
+
+/** Auto swell: every new note fades in (violin-style volume swells without touching the knob). */
+class AutoSwell
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; env.setCutoff (30.0, fs); reset(); }
+    void reset() noexcept { env.reset(); gain = 0.0f; armed = true; }
+    void set (float attackMs, float sensitivityDb) noexcept { rise = 1.0f / (0.001f * attackMs * (float) fs); onThr = dbToGain (sensitivityDb); offThr = onThr * 0.45f; }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        const float e = (float) env.lp (std::abs (0.5 * (inL + inR))) * 1.6f;
+        if (e < offThr) { armed = true; gain = std::max (0.0f, gain - 6.0f / (float) fs); }
+        else if (armed && e > onThr) { armed = false; gain = 0.0f; }
+        if (! armed) gain = std::min (1.0f, gain + rise);
+        const float g = gain * gain * (3.0f - 2.0f * gain);
+        outL = inL * g; outR = inR * g;
+    }
+private:
+    double fs = 48000.0; OnePole env; float gain = 0, rise = 0.001f, onThr = 0.02f, offThr = 0.01f; bool armed = true;
+};
+
+/** Reverse delay: each slice of what you play comes back played backwards. */
+class ReverseDelay
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; for (auto& l : line) l.prepare ((int) (4.2 * fs)); mixS.prepare (fs); reset(); }
+    void reset() noexcept { for (auto& l : line) l.reset(); pos = 0; fbL = fbR = 0.0f; }
+    void set (float timeMs, float feedback, float mix) noexcept { len = juce::jlimit (256, (int) (2.0 * fs), (int) (timeMs * 0.001 * fs)); fb = feedback; mixS.set (mix); }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        line[0].push (inL + fbL * fb); line[1].push (inR + fbR * fb);
+        // two read heads running backwards half a slice apart, crossfaded with a triangle window
+        if (++pos >= len) pos = 0;
+        const int p2 = (pos + len / 2) % len;
+        auto win = [&] (int p) { const float t = (float) p / (float) len; return 1.0f - std::abs (2.0f * t - 1.0f); };
+        const float w1 = win (pos), w2 = win (p2);
+        const float yl = line[0].at (2 * pos) * w1 + line[0].at (2 * p2) * w2;
+        const float yr = line[1].at (2 * pos) * w1 + line[1].at (2 * p2) * w2;
+        fbL = yl; fbR = yr;
+        const float m = mixS.next();
+        outL = inL * (1.0f - 0.4f * m) + m * yl; outR = inR * (1.0f - 0.4f * m) + m * yr;
+    }
+private:
+    double fs = 48000.0; int len = 24000, pos = 0; float fb = 0.2f, fbL = 0, fbR = 0; DelayLine line[2]; Smooth mixS;
+};
+
+/** Dual delay: independent left and right delay times, with cross-feedback for rhythmic patterns. */
+class DualDelay
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate; for (auto& l : line) l.prepare ((int) (2.1 * fs));
+        tL.prepare (fs, 120.0f); tR.prepare (fs, 120.0f); mixS.prepare (fs); for (auto& f : lp) f.setCutoff (6000.0, fs); reset();
+    }
+    void reset() noexcept { for (auto& l : line) l.reset(); for (auto& f : lp) f.reset(); }
+    void set (float leftMs, float rightMs, float feedback, float cross, float mix) noexcept
+    { tL.set (leftMs * 0.001f * (float) fs); tR.set (rightMs * 0.001f * (float) fs); fb = feedback; cr = cross; mixS.set (mix); }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        const float yl = line[0].readHermite (juce::jlimit (8.0f, (float) (2.0 * fs), tL.next()));
+        const float yr = line[1].readHermite (juce::jlimit (8.0f, (float) (2.0 * fs), tR.next()));
+        const float fl = (float) lp[0].lp ((double) yl), fr = (float) lp[1].lp ((double) yr);
+        line[0].push (inL + fb * ((1.0f - cr) * fl + cr * fr));
+        line[1].push (inR + fb * ((1.0f - cr) * fr + cr * fl));
+        const float m = mixS.next();
+        outL = inL + m * yl; outR = inR + m * yr;
+    }
+private:
+    double fs = 48000.0; float fb = 0.35f, cr = 0.0f; DelayLine line[2]; OnePole lp[2]; Smooth tL, tR, mixS;
+};
+
+/** Looper: record, play, overdub, up to 60 seconds, stereo. */
+class Looper
+{
+public:
+    enum State { stopped = 0, recording = 1, playing = 2, overdubbing = 3 };
+    void prepare (double sampleRate) { fs = sampleRate; cap = (int) (60.0 * fs); for (auto& b : buf) b.assign ((size_t) cap, 0.0f); reset(); lvl.prepare (fs); fade.prepare (fs, 6.0f); }
+    void reset() noexcept { len = 0; pos = 0; state = stopped; }
+    int getState() const noexcept { return state; }
+    /** want: the state the switch asks for; clear wipes the loop. */
+    void set (int want, bool clear, float level) noexcept
+    {
+        lvl.set (level);
+        if (clear) { if (! cleared) { len = 0; pos = 0; state = stopped; cleared = true; } return; }
+        cleared = false;
+        if (want == state) return;
+        if (want == recording) { len = 0; pos = 0; state = recording; }
+        else if (want == playing) { if (state == recording) { len = pos; pos = 0; } if (len > 0) { if (state == stopped) pos = 0; state = playing; } else state = stopped; }
+        else if (want == overdubbing) { if (state == recording) { len = pos; pos = 0; } state = len > 0 ? overdubbing : recording; }
+        else state = stopped;
+    }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        float pl = 0.0f, pr = 0.0f;
+        if (state == recording)
+        {
+            if (pos < cap) { buf[0][(size_t) pos] = inL; buf[1][(size_t) pos] = inR; ++pos; }
+            else { len = cap; pos = 0; state = playing; }
+        }
+        else if ((state == playing || state == overdubbing) && len > 0)
+        {
+            pl = buf[0][(size_t) pos]; pr = buf[1][(size_t) pos];
+            if (state == overdubbing) { buf[0][(size_t) pos] = pl * 0.98f + inL; buf[1][(size_t) pos] = pr * 0.98f + inR; }
+            if (++pos >= len) pos = 0;
+        }
+        fade.set (state == playing || state == overdubbing ? 1.0f : 0.0f);
+        const float g = lvl.next() * fade.next();
+        outL = inL + g * pl; outR = inR + g * pr;
+    }
+    float progress() const noexcept { return len > 0 ? (float) pos / (float) len : 0.0f; }
+private:
+    double fs = 48000.0; int cap = 0, len = 0, pos = 0, state = stopped; bool cleared = false;
+    std::vector<float> buf[2]; Smooth lvl, fade;
+};
+
+/** Bit crusher: lower bit depth and sample rate for lo-fi grit. */
+class BitCrusher
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; mixS.prepare (fs); reset(); }
+    void reset() noexcept { hold[0] = hold[1] = 0.0f; count = 0.0; }
+    void set (float bits, float rateHz, float mix) noexcept { steps = std::pow (2.0f, bits) * 0.5f; step = (double) rateHz / fs; mixS.set (mix); }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        count += step;
+        if (count >= 1.0) { count -= 1.0; hold[0] = std::round (inL * steps) / steps; hold[1] = std::round (inR * steps) / steps; }
+        const float m = mixS.next();
+        outL = inL + m * (hold[0] - inL); outR = inR + m * (hold[1] - inR);
+    }
+private:
+    double fs = 48000.0, step = 0.25, count = 0.0; float steps = 128.0f, hold[2] {}; Smooth mixS;
+};
+
+/** Ring modulator: multiplies your signal with a sine for bell-like, robotic tones. */
+class RingMod
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; mixS.prepare (fs); phase = 0.0; }
+    void reset() noexcept { phase = 0.0; }
+    void set (float freqHz, float mix) noexcept { inc = (double) freqHz / fs; mixS.set (mix); }
+    inline void process (float inL, float inR, float& outL, float& outR) noexcept
+    {
+        phase += inc; if (phase >= 1.0) phase -= 1.0;
+        const float c = (float) std::sin (2.0 * kPi * phase), m = mixS.next();
+        outL = inL + m * (inL * c - inL); outR = inR + m * (inR * c - inR);
+    }
+private:
+    double fs = 48000.0, phase = 0.0, inc = 0.01; Smooth mixS;
+};
+
+/** Optical compressor (LA-2A style): smooth, program-dependent release from a fast and a slow cell. */
+class OptoComp
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; reset(); }
+    void reset() noexcept { fast = slow = 0.0f; }
+    void set (float reduction, float gainDb, float mix) noexcept { thr = dbToGain (-6.0f - 34.0f * reduction); makeup = dbToGain (gainDb); mx = mix; }
+    inline float process (float x) noexcept
+    {
+        const float d = std::abs (x);
+        const float over = d > thr ? d / thr : 1.0f;
+        const float target = 20.0f * std::log10 (over) * 0.72f;             // dB of gain reduction wanted (soft ~3.5:1)
+        const float aA = 1.0f - std::exp (-1.0f / (0.010f * (float) fs));
+        const float rF = 1.0f - std::exp (-1.0f / (0.060f * (float) fs)), rS = 1.0f - std::exp (-1.0f / (1.2f * (float) fs));
+        fast += (target > fast ? aA : rF) * (target - fast);
+        slow += (target > slow ? aA * 0.2f : rS) * (target - slow);
+        const float gr = dbToGain (-(0.6f * fast + 0.4f * slow));
+        return (1.0f - mx) * x + mx * x * gr * makeup;
+    }
+private:
+    double fs = 48000.0; float fast = 0, slow = 0, thr = 0.1f, makeup = 1, mx = 1;
+};
+
+/** Treble booster (Rangemaster-style): germanium boost that pushes the upper mids into the amp. */
+class TrebleBooster
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; hp.setCutoff (1800.0, fs); out.setCutoff (30.0, fs); }
+    void reset() noexcept { hp.reset(); out.reset(); }
+    void set (float boost, float range, float level) noexcept { g = 2.0 + 28.0 * (double) boost; hp.setCutoff (2600.0 * std::pow (0.12, (double) range), fs); lvl = 1.4 * (double) level * (double) level; }
+    inline float process (float x) noexcept
+    {
+        const double v = hp.hp ((double) x) * g + 0.12;                     // germanium transistor: lopsided soft clip
+        const double y = (v >= 0.0 ? std::tanh (v) : 0.6 * std::tanh (v / 0.6)) - std::tanh (0.12);
+        return (float) (out.hp (y) * lvl);
+    }
+private:
+    double fs = 48000.0, g = 10.0, lvl = 0.6; OnePole hp, out;
+};
+
+/** Octave fuzz (Octavia-style): full-wave rectified fuzz that adds an octave above, strongest past the 12th fret. */
+class OctaveFuzz
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; inHp.setCutoff (120.0, fs); dc.setCutoff (30.0, fs); tone.setCutoff (4000.0, fs); }
+    void reset() noexcept { inHp.reset(); dc.reset(); tone.reset(); }
+    void set (float fuzz, float toneK, float level) noexcept { g = 6.0 + 220.0 * (double) fuzz * (double) fuzz; tone.setCutoff (900.0 * std::pow (9.0, (double) toneK), fs); lvl = 0.9 * (double) level * (double) level; }
+    inline float process (float x) noexcept
+    {
+        const double v = inHp.hp ((double) x) * g;
+        const double rect = dc.hp (std::abs (std::tanh (v)));                // rectifier doubles the frequency
+        const double y = std::tanh (rect * 3.0 + 0.35 * std::tanh (v));
+        return (float) (tone.lp (y) * lvl);
+    }
+private:
+    double fs = 48000.0, g = 40.0, lvl = 0.5; OnePole inHp, dc, tone;
+};
 } // namespace apollo

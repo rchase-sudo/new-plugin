@@ -74,6 +74,23 @@ public:
     void setRouting (int r) { live->routing.store (r); edited(); }
     void setParam (int row, int col, int param, float value);
     void toggleBlock (int row, int col);
+    /** Scenes: eight variations of one rig (which blocks are on + their settings), switched with no gap. */
+    void setScene (int s);
+    int getScene() const { return live->scene; }
+    void renameScene (int s, const juce::String& name);
+    /** Loads an impulse response file into a cab block's "User IR" slot. */
+    void setBlockFile (int row, int col, const juce::String& path);
+    // tempo
+    float getTempo() const { return live->tempo.load(); }
+    void setTempo (float bpm) { live->tempo.store (juce::jlimit (30.0f, 300.0f, bpm)); ++changeCount; modified = true; }
+    void tapTempo();
+    // MIDI learn: the next CC that arrives is assigned to this block's bypass (param -1) or parameter
+    void startLearn (int row, int col, int param) { learnTarget.store ((row << 16) | (col << 8) | (param + 1)); learning.store (true); ++changeCount; }
+    void cancelLearn() { learning.store (false); ++changeCount; }
+    void clearCC (int row, int col, int param);
+    std::atomic<bool> learning { false };
+    std::atomic<float> cpuLoad { 0.0f };
+    std::atomic<int> paramRev { 0 };               // bumped when MIDI moves a parameter
     /** Bumped whenever the rig, preset, song or section changes (editor + iPad refresh). */
     std::atomic<int> changeCount { 0 };
     void edited() { ++changeCount; modified = true; }
@@ -131,7 +148,14 @@ private:
     // transport
     juce::SpinLock timelineLock; apollo::SongTimeline timeline, pendingTimeline; std::atomic<bool> timelineDirty { false };
     int songIndex = -1, appliedSection = -1;
-    std::atomic<int> sectionRequest { -1 }, midiProgram { -1 }, midiSong { -1 };
+    std::atomic<int> sectionRequest { -1 }, midiProgram { -1 }, midiSong { -1 }, midiScene { -1 }, midiTuner { -1 }, learnedCC { -1 }, learnTarget { 0 };
+    std::atomic<bool> midiTap { false };
+    struct CC { int num, val; }; CC ccEvents[64]; int numCC = 0;
+    void applyCCs() noexcept;
+    double lastTap = 0.0; int tapCount = 0; double tapAvg = 0.0;
+    double clockInterval = 0.0;
+    apollo::Biquad gEq[2][5]; float gEqState[5] { -999, -999, -999, -999, -999 };
+    void updateGlobalEq();
     std::atomic<double> seekTo { -1.0 };
     juce::int64 sampleCounter = 0, lastClockSample = -1000000000; bool extRunning = false; int audioSection = -1;
 

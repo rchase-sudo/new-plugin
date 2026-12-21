@@ -46,6 +46,11 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/cab_brit_412.wav
     Resources/cab_ember_412.wav
     Resources/cab_open_212.wav
+    Resources/cab_blue_212.wav
+    Resources/cab_crystal_212.wav
+    Resources/cab_tweed_410.wav
+    Resources/cab_fury_412.wav
+    Resources/cab_titan_810.wav
     Resources/fonts/Inter-Light.ttf
     Resources/fonts/Inter-Regular.ttf
     Resources/fonts/Inter-Medium.ttf
@@ -103,7 +108,7 @@ target_link_libraries(ApolloTrinity
 
 # ---------------------------------------------------------------------------
 # Apollo Nexus: modular modeler (own version number and update channel)
-set(NEXUS_VERSION 0.1.0)
+set(NEXUS_VERSION 0.2.0)
 juce_add_plugin(ApolloNexus
     VERSION ${NEXUS_VERSION}
     COMPANY_NAME "Apollo Development LLC"
