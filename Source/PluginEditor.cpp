@@ -86,8 +86,8 @@ const juce::Image& asset (const char* resourceName);
 /** The seven pedal enclosures from the artwork, in board order. */
 const juce::Image& pedalArt (int index)
 {
-    static const char* const names[7] { "tall_green_png", "tall_blue_png", "tall_red_png", "tall_gold_png", "tall_blue2_png", "tall_orange_png", "tall_purple_png" };
-    return asset (names[juce::jlimit (0, 6, index)]);
+    static const char* const names[8] { "tall_green_png", "tall_blue_png", "tall_red_png", "tall_gold_png", "tall_blue2_png", "tall_orange_png", "tall_purple_png", "tall_teal_png" };
+    return asset (names[juce::jlimit (0, 7, index)]);
 }
 
 /** Worn cast-metal finish over a pedal face: grain, grime, scratches, pitting, bevel, chipped edges and sheen. */
@@ -1136,6 +1136,28 @@ private:
     APVTS& state; juce::ToggleButton ping; std::unique_ptr<APVTS::ButtonAttachment> pingAttachment; juce::TextButton tap; double lastTap = 0.0;
 };
 
+class ReverbPedal final : public Pedal
+{
+public:
+    explicit ReverbPedal (APVTS& s)
+        : Pedal (s, "Reverb", "Hall", "AP-07", "rev_on", Colour (0xffa76cff), { { "rev_decay", "Decay" }, { "rev_tone", "Tone" }, { "rev_mix", "Mix" } }, 3, 507)
+    {
+        shimmer.setButtonText ("SHIMMER");
+        shimmer.setColour (juce::ToggleButton::tickColourId, Colour (0xffc9a6ff)); shimmer.setColour (juce::ToggleButton::textColourId, Colours::white);
+        addAndMakeVisible (shimmer);
+        attachment = std::make_unique<APVTS::ButtonAttachment> (s, "rev_shimmer", shimmer);
+    }
+    void resized() override
+    {
+        Pedal::resized();
+        auto r = extraArea.withSizeKeepingCentre (juce::jmin (extraArea.getWidth(), 120), 24);
+        knobRows.add (r);
+        shimmer.setBounds (r);
+    }
+private:
+    juce::ToggleButton shimmer; std::unique_ptr<APVTS::ButtonAttachment> attachment;
+};
+
 struct PedalBoard final : public juce::Component
 {
     juce::OwnedArray<Pedal> items; int pedalW = 200, gap = 40;
@@ -1445,6 +1467,7 @@ public:
         add ("Compressor", "comp_on", Colour (0xff3f8cff), { { "comp_thresh", "Sustain" }, { "comp_ratio", "Ratio" }, { "comp_makeup", "Level" } }, 102, "pedal_blue_png");
         add ("Overdrive",  "od1_on",  Colour (0xffff5a3a), { { "od1_drive", "Drive" }, { "od1_tone", "Tone" }, { "od1_level", "Level" } }, 103, "pedal_red_png");
         add ("Gold Drive", "od2_on",  Colour (0xffe3b23c), { { "od2_gain", "Gain" }, { "od2_treble", "Treble" }, { "od2_level", "Output" } }, 104, "pedal_gold_png");
+        add ("Doubler",    "dbl_on",  Colour (0xff4fd1d9), { { "dbl_mix", "Mix" }, { "dbl_spread", "Spread" }, { "dbl_detune", "Detune" } }, 108, "pedal_blue2_png");
         add ("Chorus",     "cho_on",  Colour (0xff3fa8ff), { { "cho_rate", "Rate" }, { "cho_depth", "Depth" }, { "cho_mix", "Mix" } }, 105, "pedal_blue2_png");
         add ("Delay",      "dly_on",  Colour (0xffff8a2a), { { "dly_time", "Time" }, { "dly_fb", "Repeats" }, { "dly_mix", "Mix" } }, 106, "pedal_orange_png");
         add ("Reverb",     "rev_on",  Colour (0xffa76cff), { { "rev_decay", "Decay" }, { "rev_tone", "Tone" }, { "rev_mix", "Mix" } }, 107, "pedal_purple_png");
@@ -1489,8 +1512,8 @@ public:
         micB.setBounds (34, 528, 244, 28);
         mix.setBounds (1006, 430, 66, 46);
         room.setBounds (1006, 516, 66, 46);
-        const int pw = 170, pgap = (1280 - 2 * 18 - 7 * pw) / 6;
-        for (int i = 0; i < plates.size(); ++i) plates[i]->setBounds (18 + i * (pw + pgap), 598, pw, 112);
+        const int pw = 150, pgap = (1280 - 2 * 14 - 8 * pw) / 7;
+        for (int i = 0; i < plates.size(); ++i) plates[i]->setBounds (14 + i * (pw + pgap), 598, pw, 112);
         art = {};
     }
     void refreshState() { for (auto* p : plates) p->repaint(); front.repaint(); repaint (Rectangle<int> (990, 400, 100, 184)); }
@@ -2184,9 +2207,10 @@ public:
         pedals.board.add (new Pedal (s, "Overdrive", "Mid Drive", "AP-03", "od1_on", Colour (0xffff5a3a), { { "od1_drive", "Drive" }, { "od1_tone", "Tone" }, { "od1_level", "Level" } }, 3, 503));
         pedals.board.add (new Pedal (s, "Gold Drive", "Transparent", "AP-04", "od2_on", Colour (0xffe3b23c), { { "od2_gain", "Gain" }, { "od2_treble", "Treble" }, { "od2_level", "Output" } }, 3, 504));
         fx.board.pedalW = 236; fx.board.gap = 40;
+        fx.board.add (new Pedal (s, "Doubler", "Stereo Takes", "AP-08", "dbl_on", Colour (0xff4fd1d9), { { "dbl_mix", "Mix" }, { "dbl_spread", "Spread" }, { "dbl_detune", "Detune" } }, 3, 508));
         fx.board.add (new Pedal (s, "Chorus", "Stereo", "AP-05", "cho_on", Colour (0xff3fa8ff), { { "cho_rate", "Rate" }, { "cho_depth", "Depth" }, { "cho_mix", "Mix" } }, 3, 505));
         fx.board.add (new DelayPedal (s));
-        fx.board.add (new Pedal (s, "Reverb", "Hall", "AP-07", "rev_on", Colour (0xffa76cff), { { "rev_decay", "Decay" }, { "rev_tone", "Tone" }, { "rev_mix", "Mix" } }, 3, 507));
+        fx.board.add (new ReverbPedal (s));
 
         pages = { &rig, &cab, &pedals, &eq, &fx };
         for (auto* p : pages) addChildComponent (p);

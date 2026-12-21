@@ -101,7 +101,10 @@ APVTS::ParameterLayout ApolloAudioProcessor::createLayout()
            pf ("dly_fb", "Delay Feedback", 0.0f, 0.95f, 0.32f), pf ("dly_mix", "Delay Mix", 0.0f, 1.0f, 0.25f),
            pf ("dly_tone", "Delay Tone", 0.0f, 1.0f, 0.45f), pb ("dly_ping", "Delay Ping Pong", false));
     l.add (pb ("rev_on", "Reverb", true), pf ("rev_decay", "Reverb Decay", 0.3f, 8.0f, 1.8f, "s", 2.0f),
-           pf ("rev_tone", "Reverb Tone", 0.0f, 1.0f, 0.5f), pf ("rev_mix", "Reverb Mix", 0.0f, 1.0f, 0.14f));
+           pf ("rev_tone", "Reverb Tone", 0.0f, 1.0f, 0.5f), pf ("rev_mix", "Reverb Mix", 0.0f, 1.0f, 0.14f),
+           pb ("rev_shimmer", "Reverb Shimmer", false));
+    l.add (pb ("dbl_on", "Doubler", false), pf ("dbl_mix", "Doubler Mix", 0.0f, 1.0f, 0.6f),
+           pf ("dbl_spread", "Doubler Spread", 0.0f, 1.0f, 0.45f), pf ("dbl_detune", "Doubler Detune", 0.0f, 1.0f, 0.35f));
     return l;
 }
 
@@ -175,7 +178,7 @@ void ApolloAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     for (auto& o : oversamplers) o->initProcessing ((size_t) maxBlock);
 
     gate.prepare (fs); voicer.prepare (fs); comp.prepare (fs); eq.prepare (fs);
-    chorus.prepare (fs);
+    chorus.prepare (fs); doubler.prepare (fs);
     for (auto& f : fx)
     {
         f.delay.prepare (fs); f.reverb.prepare (fs);
@@ -374,6 +377,8 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         eq.setBand (i, p (ids[i]));
     }
     chorus.set (p ("cho_rate"), p ("cho_depth"), choOn ? p ("cho_mix") : 0.0f);
+    const bool dblOn = p ("dbl_on") > 0.5f;
+    doubler.set (dblOn ? p ("dbl_mix") : 0.0f, p ("dbl_spread"), p ("dbl_detune"));
     // patch change: the current effects become trails (input fades out, tails keep ringing), fresh slot takes over
     if (const int g = patchGen.load(); g != seenPatchGen)
     {
@@ -390,6 +395,7 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         f.delay.setTone (p ("dly_tone"));
         f.delay.set (p ("dly_time"), p ("dly_fb"), p ("dly_mix"), p ("dly_ping") > 0.5f);
         f.reverb.set (p ("rev_decay"), p ("rev_tone"), p ("rev_mix"));
+        f.reverb.setShimmer (p ("rev_shimmer") > 0.5f);
         f.input.set (1.0f);
         f.dlyIn.set (dlyOn ? 1.0f : 0.0f); f.revIn.set (revOn ? 1.0f : 0.0f);   // bypass also lets the tail ring out
         if (dlyOn) { f.dlyRun = true; f.dlyQuiet = 0; }
@@ -488,6 +494,7 @@ void ApolloAudioProcessor::processChunk (float* mono, float* outL, float* outR, 
         if (eqOn) x = eq.process (x);
         if (fadeIn < fadeLen) { x *= (float) fadeIn / (float) fadeLen; ++fadeIn; }
         float a = x, b = x;
+        doubler.process (x, a, b);       // mix ramps to 0 when off, so switching is click-free
         if (choOn) chorus.process (a, b, a, b);
         {
             // delay -> reverb in each slot; the dry signal passes once, slots add their wet parts
@@ -876,6 +883,70 @@ juce::var songSummary (const apollo::Song& s, bool withSound)
 }
 }
 
+namespace
+{
+// Preset grid layout for the iPad (QC-style banks of 8): order of slots and a colour per preset.
+// Documents/Apollo Trinity Presets/layout.json  { "slots": [key or "", ...], "colours": { key: "#rrggbb" } }
+struct PresetLayout
+{
+    juce::StringArray slots; juce::NamedValueSet colours;
+    static juce::File file() { return PresetManager::dir().getChildFile ("layout.json"); }
+    void load()
+    {
+        const auto v = juce::JSON::parse (file());
+        slots.clear(); colours.clear();
+        if (auto* a = v.getProperty ("slots", {}).getArray()) for (auto& x : *a) slots.add (x.toString());
+        if (auto* o = v.getProperty ("colours", {}).getDynamicObject()) colours = o->getProperties();
+    }
+    void save() const
+    {
+        auto* o = new juce::DynamicObject(); auto* c = new juce::DynamicObject();
+        juce::Array<juce::var> a; for (auto& x : slots) a.add (x);
+        for (auto& nv : colours) c->setProperty (nv.name, nv.value);
+        o->setProperty ("slots", a); o->setProperty ("colours", juce::var (c));
+        file().replaceWithText (juce::JSON::toString (juce::var (o)));
+    }
+    /** Every preset gets a slot: known ones keep theirs, new ones fill the first gap after the factory bank. */
+    void sync (const std::vector<PresetManager::Entry>& entries)
+    {
+        juce::StringArray keys; for (auto& e : entries) keys.add (e.key());
+        for (int i = 0; i < slots.size(); ++i) if (slots[i].isNotEmpty() && ! keys.contains (slots[i])) slots.set (i, {});
+        for (auto& k : keys)
+            if (! slots.contains (k))
+            {
+                int gap = -1;
+                for (int i = 0; i < slots.size(); ++i) if (slots[i].isEmpty()) { gap = i; break; }
+                if (gap >= 0) slots.set (gap, k); else slots.add (k);
+            }
+        while (slots.size() > 0 && slots[slots.size() - 1].isEmpty()) slots.remove (slots.size() - 1);
+    }
+};
+
+/** Amp + which blocks are on, read without loading the preset. */
+juce::var presetSummary (ApolloAudioProcessor& proc, const PresetManager::Entry& e)
+{
+    static const char* const blocks[] { "gate_on", "mv_on", "comp_on", "od1_on", "od2_on", "amp_on", "cab_on", "eq_on", "dbl_on", "cho_on", "dly_on", "rev_on" };
+    std::map<juce::String, float> v;
+    for (auto* b : blocks) if (auto* rp = proc.apvts.getParameter (b)) v[b] = rp->convertFrom0to1 (rp->getDefaultValue());
+    if (auto* rp = proc.apvts.getParameter ("amp_type")) v["amp_type"] = rp->convertFrom0to1 (rp->getDefaultValue());
+    if (e.factory)
+    {
+        const auto& fp = ApolloAudioProcessor::getFactoryPresets();
+        if (juce::isPositiveAndBelow (e.index, (int) fp.size()))
+            for (auto& kv : fp[(size_t) e.index].values) if (v.count (kv.first)) v[kv.first] = kv.second;
+    }
+    else if (auto xml = juce::XmlDocument::parse (e.file))
+    {
+        for (auto* c : xml->getChildIterator())
+            if (c->hasTagName ("PARAM") && v.count (c->getStringAttribute ("id"))) v[c->getStringAttribute ("id")] = (float) c->getDoubleAttribute ("value");
+    }
+    juce::Array<juce::var> on; for (auto* b : blocks) if (v[b] > 0.5f) on.add (juce::String (b));
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("amp", juce::roundToInt (v["amp_type"])); o->setProperty ("on", on);
+    return juce::var (o);
+}
+}
+
 juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const juce::String& path, const juce::var& body, int& status)
 {
     const auto route = path.upToFirstOccurrenceOf ("?", false, false);
@@ -944,9 +1015,15 @@ juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const
     if (route == "/api/presets")
     {
         presets.refresh();
+        PresetLayout lay; lay.load(); lay.sync (presets.entries); lay.save();
         juce::Array<juce::var> list;
         for (int i = 0; i < (int) presets.entries.size(); ++i)
-            list.add (obj ({ { "name", presets.entries[(size_t) i].name }, { "factory", presets.entries[(size_t) i].factory }, { "fav", presets.isFavourite (i) } }));
+        {
+            const auto& e = presets.entries[(size_t) i];
+            list.add (obj ({ { "name", e.name }, { "factory", e.factory }, { "fav", presets.isFavourite (i) },
+                             { "slot", lay.slots.indexOf (e.key()) }, { "colour", lay.colours.getWithDefault (e.key(), juce::var()) },
+                             { "summary", presetSummary (*this, e) } }));
+        }
         return obj ({ { "presets", list }, { "current", presets.current } });
     }
     if (route == "/api/preset" && method == "POST")
@@ -954,11 +1031,60 @@ juce::var ApolloAudioProcessor::remoteRequest (const juce::String& method, const
         const auto action = body.getProperty ("action", "load").toString();
         const int index = body.hasProperty ("index") ? (int) body.getProperty ("index", -1) : presets.find (body.getProperty ("name", "").toString());
         bool done = false;
+        const auto oldKey = juce::isPositiveAndBelow (index, (int) presets.entries.size()) ? presets.entries[(size_t) index].key() : juce::String();
+        PresetLayout lay; lay.load(); lay.sync (presets.entries);
+        if (action == "colour" && oldKey.isNotEmpty())
+        {
+            lay.colours.set (oldKey, body.getProperty ("colour", "").toString()); lay.save(); changeCount++;
+            return obj ({ { "ok", true } });
+        }
+        if (action == "move" && oldKey.isNotEmpty())
+        {
+            // swap with whatever is in the target slot (or an empty slot)
+            const int to = juce::jlimit (0, 999, (int) body.getProperty ("slot", 0));
+            const int from = lay.slots.indexOf (oldKey);
+            while (lay.slots.size() <= juce::jmax (to, from)) lay.slots.add ({});
+            const auto other = lay.slots[to];
+            lay.slots.set (to, oldKey); if (from >= 0) lay.slots.set (from, other);
+            lay.save(); changeCount++;
+            return obj ({ { "ok", true } });
+        }
+        if (action == "saveTo")
+        {
+            // save the current sound as a new preset straight into an empty grid slot
+            const int slot = (int) body.getProperty ("slot", -1);
+            const int i = presets.save (body.getProperty ("name", "").toString());
+            if (i >= 0 && slot >= 0)
+            {
+                const auto key = presets.entries[(size_t) i].key();
+                lay.sync (presets.entries);
+                const int from = lay.slots.indexOf (key);
+                while (lay.slots.size() <= slot) lay.slots.add ({});
+                const auto other = lay.slots[slot];
+                lay.slots.set (slot, key); if (from >= 0 && from != slot) lay.slots.set (from, other);
+                lay.save();
+            }
+            changeCount++;
+            return obj ({ { "ok", i >= 0 } });
+        }
         if (action == "load")        done = presets.load (index);
         else if (action == "save")   done = presets.save (body.getProperty ("name", "").toString()) >= 0;
         else if (action == "delete") done = presets.remove (index);
         else if (action == "rename") done = presets.rename (index, body.getProperty ("name", "").toString());
         else if (action == "fav")    { presets.toggleFavourite (index); done = true; }
+        if (done && (action == "rename" || action == "save"))
+        {
+            // keep the renamed preset in its slot and colour
+            presets.refresh();
+            const auto newName = juce::File::createLegalFileName (body.getProperty ("name", "").toString().trim());
+            const auto newKey = "U:" + newName;
+            if (action == "rename" && oldKey.isNotEmpty() && oldKey != newKey)
+            {
+                const int at = lay.slots.indexOf (oldKey); if (at >= 0) lay.slots.set (at, newKey);
+                if (lay.colours.contains (oldKey)) { lay.colours.set (newKey, lay.colours[oldKey]); lay.colours.remove (oldKey); }
+                lay.save();
+            }
+        }
         changeCount++;
         return obj ({ { "ok", done } });
     }

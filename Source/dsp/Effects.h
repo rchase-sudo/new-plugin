@@ -1,6 +1,7 @@
 // Apollo Trinity - EQ and time-based effects.
 #pragma once
 #include "Common.h"
+#include "MultiVoicer.h"
 
 namespace apollo
 {
@@ -100,6 +101,9 @@ public:
         static const int ap[4] { 229, 347, 463, 587 };
         for (int i = 0; i < 4; ++i) { apLen[i] = (int) (ap[i] * fs / 48000.0); apLine[i].prepare (apLen[i] + 4); }
         pre.prepare ((int) (0.05 * fs)); inHp.setCutoff (160.0, fs); mix.prepare (fs);
+        shimLine.prepare ((int) (0.12 * fs));
+        shimVoice.prepare (fs, &shimLine, 12.0, 6.0, 24.0, 14.0); shimVoice.setSemitones (12.0f);
+        shimHp.setCutoff (500.0, fs); shimLp.setCutoff (7000.0, fs); shim.prepare (fs, 60.0f); shim.snap (0.0f);
         set (2.0f, 0.5f, 0.2f); reset();
     }
     void reset() noexcept
@@ -108,7 +112,10 @@ public:
         for (auto& d : apLine) d.reset();
         for (auto& d : damp) d.reset();
         pre.reset(); inHp.reset();
+        shimLine.reset(); shimVoice.reset(); shimHp.reset(); shimLp.reset(); shimLast = 0.0f;
     }
+    /** Shimmer: the tail is pitched up an octave and fed back in, so it blooms into a shimmering pad. */
+    void setShimmer (bool on) noexcept { shim.set (on ? 1.0f : 0.0f); }
     void set (float decaySec, float toneK, float mixK) noexcept
     {
         for (int i = 0; i < N; ++i)
@@ -121,6 +128,8 @@ public:
     inline void process (float inL, float inR, float& outL, float& outR) noexcept
     {
         float x = (float) inHp.hp (0.5f * (inL + inR));
+        const float sh = shim.next();
+        if (sh > 1.0e-4f) x += sh * 1.15f * shimLast;
         pre.push (x); x = pre.at ((int) (0.018 * fs));
         for (int i = 0; i < 4; ++i)      // Schroeder all-pass diffusers
         {
@@ -135,6 +144,12 @@ public:
         for (int i = 0; i < N; ++i) lines[i].push (x + (o[i] - sum) * fbGain[i]);
         const float wl = 0.35f * (o[0] - o[2] + o[4] - o[6]);
         const float wr = 0.35f * (o[1] - o[3] + o[5] - o[7]);
+        if (sh > 1.0e-4f || shim.target > 0.0f)
+        {
+            shimLine.push (0.5f * (wl + wr));
+            const float v = (float) shimLp.lp (shimHp.hp ((double) shimVoice.process()));
+            shimLast = std::tanh (v * 1.2f) / 1.2f;        // keeps the octave feedback from running away
+        }
         const float m = mix.next();
         outL = inL + m * wl; outR = inR + m * wr;
     }
@@ -142,5 +157,48 @@ private:
     static constexpr int N = 8;
     double fs = 48000.0; DelayLine lines[N], apLine[4], pre; int len[N] {}, apLen[4] {}; float fbGain[N] {};
     OnePole damp[N], inHp; Smooth mix;
+    DelayLine shimLine; PitchVoice shimVoice; OnePole shimHp, shimLp; Smooth shim; float shimLast = 0.0f;
+};
+
+/** Doubler: two extra "takes" of the part, each a few ms late with its own slow, random timing and pitch drift
+    (like a second performance), panned left and right around the original. */
+class Doubler
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        for (auto& d : line) d.prepare ((int) (0.08 * fs) + 8);
+        for (auto& h : hp) h.setCutoff (110.0, fs);
+        mixS.prepare (fs, 30.0f); reset();
+    }
+    void reset() noexcept { for (auto& d : line) d.reset(); for (auto& h : hp) h.reset(); for (int k = 0; k < 2; ++k) { drift[k] = target[k] = 0.0; } counter = 0; }
+    /** mix 0..1 (amount of the doubles), spread 0..1 (how late / wide), detune 0..1 (pitch wander). */
+    void set (float mix, float spread, float detune) noexcept
+    {
+        mixS.set (mix);
+        baseMs[0] = 9.0 + 22.0 * (double) spread; baseMs[1] = 13.0 + 29.0 * (double) spread;
+        wanderMs = 0.4 + 2.6 * (double) detune;
+    }
+    inline void process (float in, float& outL, float& outR) noexcept
+    {
+        // new random targets every ~90 ms, glided slowly: timing + pitch wander like a real second take
+        if (++counter >= (int) (0.09 * fs)) { counter = 0; for (int k = 0; k < 2; ++k) target[k] = rng.nextDouble() * 2.0 - 1.0; }
+        const double glide = 1.0 / (0.35 * fs);
+        float v[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            drift[k] += (target[k] - drift[k]) * glide;
+            line[k].push ((float) hp[k].hp ((double) in));
+            v[k] = line[k].readHermite ((float) ((baseMs[k] + wanderMs * drift[k]) * 0.001 * fs));
+        }
+        const float m = mixS.next();
+        const float dry = 1.0f - 0.35f * m;
+        outL = in * dry + m * (0.9f * v[0] + 0.15f * v[1]);
+        outR = in * dry + m * (0.9f * v[1] + 0.15f * v[0]);
+    }
+private:
+    double fs = 48000.0, baseMs[2] { 12.0, 17.0 }, wanderMs = 1.2, drift[2] {}, target[2] {};
+    int counter = 0; DelayLine line[2]; OnePole hp[2]; Smooth mixS; juce::Random rng { 0x5eed };
 };
 } // namespace apollo

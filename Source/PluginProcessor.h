@@ -139,6 +139,7 @@ private:
     apollo::GoldDrive od2;
     apollo::GraphicEQ eq;
     apollo::Chorus chorus;
+    apollo::Doubler doubler;
     apollo::Biquad cabLoCut, cabHiCut;
     std::array<std::array<apollo::Biquad, 4>, 2> micEq;     // mic A / mic B voicing
     std::array<int, 2> micType { -1, -1 };

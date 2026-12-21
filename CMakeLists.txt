@@ -5,7 +5,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 if(NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 endif()
-project(ApolloTrinity VERSION 0.7.6 LANGUAGES C CXX)
+project(ApolloTrinity VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,7 @@ juce_add_binary_data(ApolloData SOURCES
     Resources/ui/tall_blue2.png
     Resources/ui/tall_orange.png
     Resources/ui/tall_purple.png
+    Resources/ui/tall_teal.png
     Resources/ui/grime_dark.png
     Resources/ui/grime_light.png
     Resources/ui/amp_cathedral.png

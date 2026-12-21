@@ -60,6 +60,50 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (mode == "fx")          // fx: shimmer stability, doubler, drive pedals
+    {
+        const double fs = 48000.0; const int bs = 256;
+        proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+        auto set = [&] (const char* id, float v) { auto* rp = proc.apvts.getParameter (id); rp->setValueNotifyingHost (rp->convertTo0to1 (v)); };
+        std::vector<double> tail;
+        auto goertzel = [&] (double f) { double s1 = 0, s2 = 0, c = 2 * std::cos (2 * juce::MathConstants<double>::pi * f / fs); for (double x : tail) { const double s0 = x + c * s1 - s2; s2 = s1; s1 = s0; } return std::sqrt (s1 * s1 + s2 * s2 - c * s1 * s2) / (double) tail.size(); };
+        auto run = [&] (double secs, double noteSecs, float amp) -> std::tuple<double, double, double, bool>
+        {
+            settle (proc, bs);
+            juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0, peak = 0, tailRms = 0, corr = 0, eL = 0, eR = 0; long tn = 0; bool bad = false; tail.clear();
+            for (int blk = 0; blk < (int) (secs * fs / bs); ++blk)
+            {
+                for (int i = 0; i < bs; ++i) { const double t = (blk * bs + i) / fs; const float x = t < noteSecs ? amp * (float) std::sin (ph) : 0.0f; ph += 2 * juce::MathConstants<double>::pi * 196.0 / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+                proc.processBlock (b, m);
+                for (int i = 0; i < bs; ++i)
+                {
+                    const double l = b.getSample (0, i), r = b.getSample (1, i), t = (blk * bs + i) / fs;
+                    if (! std::isfinite (l) || ! std::isfinite (r)) bad = true;
+                    peak = std::max (peak, std::abs (l));
+                    if (t > secs - 2.0) { tailRms += l * l; ++tn; tail.push_back (l); }
+                    if (t > 0.5 && t < noteSecs) { corr += l * r; eL += l * l; eR += r * r; }
+                }
+            }
+            return { peak, std::sqrt (tailRms / std::max (1L, tn)), corr / std::sqrt (std::max (1e-12, eL * eR)), bad };
+        };
+        proc.setCurrentProgram (0);
+        set ("dly_on", 0); set ("cho_on", 0); set ("rev_on", 1); set ("rev_decay", 8.0f); set ("rev_mix", 1.0f);
+        set ("rev_shimmer", 1);
+        auto [p1, t1, c1, b1] = run (5.0, 2.0, 0.4f);
+        printf ("shimmer, decay 8 s, mix 100%%: peak %.3f, tail rms (3-5 s) %.5f, nan %d, octave/fundamental %.2f, 2 oct/fund %.2f\n", p1, t1, (int) b1, goertzel (392) / goertzel (196), goertzel (784) / goertzel (196));
+        auto [p2, t2, c2, b2] = run (40.0, 2.0, 0.4f);
+        printf ("  after 40 s: tail rms (38-40 s) %.6f (must die away, not build up)\n", t2);
+        set ("rev_shimmer", 0);
+        auto [p0, t0, c0, b0] = run (5.0, 2.0, 0.4f);
+        printf ("no shimmer, same settings:     peak %.3f, tail rms (3-5 s) %.5f, octave/fundamental %.2f, 2 oct/fund %.2f\n", p0, t0, goertzel (392) / goertzel (196), goertzel (784) / goertzel (196));
+        proc.setCurrentProgram (0); set ("rev_on", 0); set ("dly_on", 0);
+        auto [pa, ta, ca, ba] = run (3.0, 3.0, 0.3f);
+        set ("dbl_on", 1);
+        auto [pb2, tb, cb, bb] = run (3.0, 3.0, 0.3f);
+        printf ("doubler: L/R correlation off %.3f -> on %.3f (lower = wider), nan %d\n", ca, cb, (int) bb);
+        return 0;
+    }
+
     if (mode == "song")        // song: internal clock, section timing, loop, queue, MIDI clock + SPP + program change
     {
         const double fs = 48000.0; const int bs = 64;

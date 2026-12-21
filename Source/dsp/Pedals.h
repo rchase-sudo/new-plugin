@@ -78,7 +78,8 @@ public:
     void set (float drive, float toneK, float levelK) noexcept
     {
         const double R = 51e3 + 500e3 * (double) drive * (double) drive;
-        gain = R / 4.7e3;
+        gain = 1.75 * R / 4.7e3;                                        // +75% over the stock circuit
+        cleanBlend = 1.0 - 0.55 * (double) drive;
         lp.setCutoff (1.0 / (2.0 * kPi * R * 51e-12), fs);
         tone.setCutoff (650.0 * std::pow (5200.0 / 650.0, (double) toneK), fs);
         level = 2.2 * (double) levelK * (double) levelK;
@@ -88,11 +89,11 @@ public:
         const double in = inHp.hp ((double) x) * 1.5;                  // roughly volts
         const double v = lp.lp (hp.hp (in) * gain);
         const double clipped = 0.14 * std::asinh (v / 0.14);            // log-law diode pair
-        const double y = tone.lp (in + clipped);
+        const double y = tone.lp (in * cleanBlend + clipped);
         return (float) (y * level / 1.5);
     }
 private:
-    double fs = 192000.0, gain = 20.0, level = 1.0; OnePole hp, lp, tone, inHp;
+    double fs = 192000.0, gain = 20.0, level = 1.0, cleanBlend = 1.0; OnePole hp, lp, tone, inHp;
 };
 
 /** "Gold Drive": transparent overdrive - clean path summed with a germanium-clipped path. */
@@ -104,8 +105,8 @@ public:
     void set (float gainK, float trebleK, float levelK) noexcept
     {
         g = clampT ((double) gainK, 0.0, 1.0);
-        dirtyGain = 2.0 + 90.0 * g * g;
-        cleanMix = 1.0 - 0.55 * g;
+        dirtyGain = 1.75 * (2.0 + 90.0 * g * g);                         // +75% gain
+        cleanMix = 1.0 - 0.75 * g;
         dirtyMix = 0.35 + 1.4 * g;
         shelf.setHighShelf (1600.0, -9.0 + 18.0 * (double) trebleK, fs);
         level = 3.0 * (double) levelK * (double) levelK;

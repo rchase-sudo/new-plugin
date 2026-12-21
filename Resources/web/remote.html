@@ -116,6 +116,59 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
 .star { font-size: 22px; color: var(--faint); background: none; border: 0; padding: 0 4px; }
 .star.on { color: var(--gold); }
 
+
+/* PRESET GRID (QC-style banks) */
+.hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 18px 20px; border-radius: 18px;
+  background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--pc, #d8b45c) 32%, #14151d) 0%, #0d0e14 60%); border: 1px solid color-mix(in srgb, var(--pc, #d8b45c) 45%, #ffffff10);
+  box-shadow: 0 18px 40px #000a, inset 0 1px 0 #ffffff14; }
+.slotbig { width: 86px; height: 86px; border-radius: 18px; display: grid; place-items: center; font: 34px "Display"; color: #0b0b0b;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--pc, #d8b45c) 85%, #fff), var(--pc, #d8b45c)); box-shadow: 0 0 30px color-mix(in srgb, var(--pc, #d8b45c) 55%, transparent), inset 0 2px 0 #ffffff66; }
+.hero .pname { font: 34px/1.05 "Display"; color: #fff; text-shadow: 0 0 22px color-mix(in srgb, var(--pc, #d8b45c) 60%, transparent); }
+.hero .psub { color: var(--dim); font-size: 13px; letter-spacing: .14em; margin-top: 6px; text-transform: uppercase; }
+.hero .acts { display: flex; flex-direction: column; gap: 8px; }
+.chain { display: flex; align-items: center; gap: 0; margin-top: 16px; overflow-x: auto; padding-bottom: 4px; }
+.chain .blk { flex: none; min-width: 62px; height: 46px; padding: 0 10px; border-radius: 10px; display: grid; place-items: center; font: 700 10px "Text"; letter-spacing: .12em;
+  background: #15161e; border: 1px solid #ffffff14; color: var(--faint); transition: all .15s; }
+.chain .blk.on { color: #fff; border-color: var(--bc); background: linear-gradient(180deg, color-mix(in srgb, var(--bc) 40%, #191a22), #121319); box-shadow: 0 0 16px color-mix(in srgb, var(--bc) 45%, transparent); }
+.chain .blk.amp { min-width: 92px; }
+.chain .wire { flex: none; width: 14px; height: 2px; background: linear-gradient(90deg, #ffffff22, #ffffff44); }
+.bankbar { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; }
+.bankbar .bname { font: 22px "Display"; color: #fff; min-width: 150px; text-align: center; }
+.bankbar .arrow { width: 50px; height: 50px; border-radius: 50%; font-size: 26px; }
+.bankdots { display: flex; gap: 6px; }
+.bankdots i { width: 8px; height: 8px; border-radius: 50%; background: #ffffff22; } .bankdots i.on { background: var(--gold); box-shadow: 0 0 8px var(--gold); } .bankdots i.has { background: #ffffff55; }
+.filters { display: flex; gap: 8px; margin-left: auto; }
+.filters button { padding: 8px 12px; border-radius: 20px; background: #14151d; border: 1px solid #ffffff1c; font: 700 11px "Text"; letter-spacing: .12em; color: var(--dim); }
+.filters button.on { color: #1a1408; background: linear-gradient(#e7c873, #b48a35); border-color: #f3dc98; }
+.pgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; touch-action: pan-y; }
+@media (max-width: 760px) { .pgrid { grid-template-columns: repeat(2, 1fr); } .hero { grid-template-columns: auto 1fr; } .hero .acts { grid-column: 1 / -1; } }
+.tile { position: relative; height: 150px; border-radius: 16px; padding: 12px 14px; text-align: left; overflow: hidden; border: 1px solid color-mix(in srgb, var(--pc) 40%, #ffffff10);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--pc) 34%, #181922) 0%, #0e0f15 70%); box-shadow: 0 10px 24px #0009, inset 0 1px 0 #ffffff12; transition: transform .12s, box-shadow .2s; }
+.tile::after { content: ""; position: absolute; right: -30px; top: -30px; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--pc) 40%, transparent), transparent 70%); opacity: .6; }
+.tile:active { transform: scale(.97); }
+.tile .slot { font: 22px "Display"; color: var(--pc); text-shadow: 0 0 14px color-mix(in srgb, var(--pc) 60%, transparent); }
+.tile .tname { position: relative; z-index: 1; font: 600 17px/1.15 "Text"; color: #fff; margin-top: 6px; max-height: 40px; overflow: hidden; }
+.tile .amp { position: absolute; left: 14px; bottom: 34px; font: 700 10px "Text"; letter-spacing: .16em; color: var(--dim); }
+.tile .dots { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; gap: 5px; }
+.tile .dots i { flex: 1; height: 5px; border-radius: 3px; background: #ffffff12; } .tile .dots i.on { background: var(--bc); box-shadow: 0 0 6px var(--bc); }
+.tile .fav { position: absolute; top: 10px; right: 12px; z-index: 1; color: var(--gold); font-size: 16px; }
+.tile .live { position: absolute; top: 12px; right: 12px; z-index: 1; font: 700 9px "Text"; letter-spacing: .18em; padding: 4px 7px; border-radius: 6px; background: var(--pc); color: #000; }
+.tile.cur { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc), 0 0 34px color-mix(in srgb, var(--pc) 55%, transparent), 0 10px 24px #0009; }
+.tile.cur .fav { top: 34px; }
+.tile.empty { background: repeating-linear-gradient(135deg, #0f1016, #0f1016 10px, #111219 10px, #111219 20px); border: 1px dashed #ffffff22; color: var(--faint); display: grid; place-items: center; text-align: center; }
+.tile.empty .slot { color: var(--faint); text-shadow: none; position: absolute; left: 14px; top: 12px; }
+.tile.empty .plus { font-size: 13px; letter-spacing: .14em; font-weight: 700; }
+.tile.moving { outline: 2px dashed var(--gold); outline-offset: 3px; animation: pulse .6s infinite alternate; }
+.sheet-bg { position: fixed; inset: 0; background: #000a; z-index: 8; display: none; } .sheet-bg.on { display: block; }
+.sheet { position: fixed; left: 50%; bottom: 0; transform: translate(-50%, 100%); width: min(620px, 100%); z-index: 9; background: #101118; border: 1px solid var(--line); border-bottom: 0;
+  border-radius: 22px 22px 0 0; padding: 18px 22px calc(22px + env(safe-area-inset-bottom)); transition: transform .22s ease; box-shadow: 0 -20px 50px #000c; }
+.sheet.on { transform: translate(-50%, 0); }
+.sheet .grab { width: 44px; height: 5px; border-radius: 3px; background: #ffffff33; margin: 0 auto 14px; }
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0 16px; }
+.swatches button { width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 2px 0 #ffffff44; }
+.swatches button.on { border-color: #fff; box-shadow: 0 0 14px currentColor; }
+.sheet .row .btn { flex: 1; }
+
 /* SONGS */
 .slist .pitem .name small { display: block; color: var(--dim); font-size: 12px; margin-top: 3px; }
 .editor .secrow { display: grid; grid-template-columns: 34px 1.6fr 84px 84px 58px auto; gap: 8px; align-items: center; padding: 9px; border-radius: 11px; background: #0f1017; border: 1px solid #ffffff10; margin-bottom: 8px; }
@@ -153,6 +206,7 @@ select, input[type=text], input[type=number] { background: #0d0e14; border: 1px 
   </nav>
 </div>
 <div class="toast" id="toast"></div>
+<div class="sheet-bg" id="sheetBg"></div><div class="sheet" id="sheet"></div>
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
@@ -230,13 +284,13 @@ function render(full) {
   if (view === "live") renderLive(full);
   else if (full && view === "songs") renderSongs();
   else if (view === "rig") renderRig(full);
-  else if (full && view === "presets") renderPresets();
+  else if (view === "presets") { if (full) renderPresets(); else document.querySelectorAll("#v-presets .chain .blk").forEach(b => b.classList.toggle("on", S.params[b.dataset.id] > .5)); }
   else if (full && view === "setup") renderSetup();
 }
 
 const STOMPS = [
   ["mv_on", "HARMONY", "green", "#3fcf8a"], ["comp_on", "COMP", "blue", "#3f8cff"], ["od1_on", "OVERDRIVE", "red", "#ff5a3a"],
-  ["od2_on", "GOLD DRIVE", "gold", "#e3b23c"], ["cho_on", "CHORUS", "blue2", "#3fa8ff"], ["dly_on", "DELAY", "orange", "#ff8a2a"],
+  ["od2_on", "GOLD DRIVE", "gold", "#e3b23c"], ["dbl_on", "DOUBLER", "teal", "#4fd1d9"], ["cho_on", "CHORUS", "blue2", "#3fa8ff"], ["dly_on", "DELAY", "orange", "#ff8a2a"],
   ["rev_on", "REVERB", "purple", "#a76cff"]];
 
 function renderLive(full) {
@@ -328,14 +382,15 @@ const GROUPS = [
   ["Compressor", "comp_on", ["comp_thresh", "comp_ratio", "comp_attack", "comp_release", "comp_makeup", "comp_mix"]],
   ["Overdrive", "od1_on", ["od1_drive", "od1_tone", "od1_level"]],
   ["Gold Drive", "od2_on", ["od2_gain", "od2_treble", "od2_level"]],
+  ["Doubler", "dbl_on", ["dbl_mix", "dbl_spread", "dbl_detune"]],
   ["Chorus", "cho_on", ["cho_rate", "cho_depth", "cho_mix"]],
   ["Delay", "dly_on", ["dly_time", "dly_fb", "dly_mix", "dly_tone", "dly_ping"]],
-  ["Reverb", "rev_on", ["rev_decay", "rev_tone", "rev_mix"]],
+  ["Reverb", "rev_on", ["rev_decay", "rev_tone", "rev_mix", "rev_shimmer"]],
   ["EQ", "eq_on", ["eq_b0", "eq_b1", "eq_b2", "eq_b3", "eq_b4", "eq_b5", "eq_b6", "eq_b7", "eq_b8"]],
   ["Tuning & Gate", "gate_on", ["transpose", "gate_thresh"]],
 ];
 const AMP_PREFIX = ["rect", "blues", "brit"];
-const shortName = (m) => m.name.replace(/^(Comp|Green Drive|Gold Drive|Chorus|Delay|Reverb|Cab|Voicer|Gate)\s+/, "").replace(/^Riot |^Soloist |^Cathedral /, "");
+const shortName = (m) => m.name.replace(/^(Comp|Green Drive|Gold Drive|Chorus|Delay|Reverb|Cab|Voicer|Gate|Doubler)\s+/, "").replace(/^Riot |^Soloist |^Cathedral /, "");
 function ctlFor(id) {
   const m = P[id]; if (!m) return null;
   const v = S.params[id];
@@ -391,33 +446,126 @@ function renderRig(full) {
   });
 }
 
-// ---------- PRESETS ----------
-let presetFilter = "";
+// ---------- PRESETS (QC-style banks of 8) ----------
+const SLOTS = "ABCDEFGH";
+const AMP_NAMES = ["RIOT", "SOLOIST", "CATHEDRAL"], AMP_COL = ["#ff4a3a", "#f2a63a", "#d8b45c"];
+const CHAIN = [["gate_on", "GATE", "#8a8a9a"], ["mv_on", "HARMONY", "#3fcf8a"], ["comp_on", "COMP", "#3f8cff"], ["od1_on", "DRIVE", "#ff5a3a"], ["od2_on", "GOLD", "#e3b23c"],
+  ["amp_on", "AMP", "#d8b45c"], ["cab_on", "CAB", "#c08a4a"], ["eq_on", "EQ", "#9ad1ff"], ["dbl_on", "DOUBLER", "#4fd1d9"], ["cho_on", "CHORUS", "#3fa8ff"], ["dly_on", "DELAY", "#ff8a2a"], ["rev_on", "REVERB", "#a76cff"]];
+const SWATCHES = ["#ff4a3a", "#ff8a2a", "#f2c14e", "#d8b45c", "#3fcf8a", "#4fd1d9", "#3f8cff", "#a76cff", "#ff6fae", "#c9c9d4"];
+let bank = 0, presetFilter = "all", moving = null, bankFollowsCurrent = true;
+const slotName = (i) => `${Math.floor(i / 8) + 1}${SLOTS[i % 8]}`;
+const pColour = (p) => p.colour || AMP_COL[p.summary?.amp ?? 0];
 async function savePresetAs(def) {
   const name = prompt("Save preset as", def || S.preset.replace(/^\d\d - /, ""));
   if (!name) return;
   await api("preset", { action: "save", name }); toast("Saved " + name);
 }
+function bankCount() { const maxSlot = Math.max(-1, ...presets.map(p => p.slot)); return Math.max(1, Math.floor(maxSlot / 8) + 2); }  // always one bank with room
 function renderPresets() {
   const el = $("#v-presets"); el.innerHTML = "";
-  el.append(h(`<div class="row"><input type="text" id="pSearch" placeholder="Search presets" class="grow" style="max-width:420px" value="${esc(presetFilter)}"><button class="btn gold" id="pSave">Save current as…</button></div>`));
-  $("#pSave").onclick = () => savePresetAs();
-  const list = h(`<div class="plist" style="margin-top:14px"></div>`);
-  presets.forEach((p, i) => {
-    if (presetFilter && !p.name.toLowerCase().includes(presetFilter.toLowerCase())) return;
-    const it = h(`<div class="pitem ${i === S.presetIndex ? "cur" : ""}"><button class="star ${p.fav ? "on" : ""}">&#9733;</button><span class="name">${esc(p.name)}</span><span class="kind">${p.factory ? "FACTORY" : "USER"}</span></div>`);
-    it.onclick = () => api("preset", { action: "load", index: i });
-    it.querySelector(".star").onclick = (e) => { e.stopPropagation(); api("preset", { action: "fav", index: i }); };
-    if (!p.factory) {
-      const ren = h(`<button class="btn sm">Rename</button>`), del = h(`<button class="btn sm danger">Delete</button>`);
-      ren.onclick = (e) => { e.stopPropagation(); const n = prompt("Rename preset", p.name); n && api("preset", { action: "rename", index: i, name: n }); };
-      del.onclick = (e) => { e.stopPropagation(); confirm(`Delete "${p.name}"?`) && api("preset", { action: "delete", index: i }); };
-      it.append(ren, del);
-    }
-    list.append(it);
+  const cur = presets[S.presetIndex];
+  if (bankFollowsCurrent && cur && cur.slot >= 0) { bank = Math.floor(cur.slot / 8); bankFollowsCurrent = false; }
+  bank = Math.min(bank, bankCount() - 1);
+  // hero: what's loaded right now
+  const pc = cur ? pColour(cur) : "#d8b45c";
+  const hero = h(`<div class="hero" style="--pc:${pc}">
+    <div class="slotbig">${cur && cur.slot >= 0 ? slotName(cur.slot) : "&#9679;"}</div>
+    <div><div class="pname">${esc(S.preset)}</div><div class="psub">${cur ? (cur.factory ? "Factory" : "User") + " · " + AMP_NAMES[Math.round(S.params.amp_type)] : "Unsaved sound"}</div></div>
+    <div class="acts">${cur && !cur.factory ? '<button class="btn sm" id="hSave">Save</button>' : ""}<button class="btn gold sm" id="hSaveAs">Save as…</button></div>
+  </div>`);
+  const chain = h(`<div class="chain"></div>`);
+  CHAIN.forEach(([id, label, c], i) => {
+    if (i) chain.append(h(`<div class="wire"></div>`));
+    const nm = id === "amp_on" ? AMP_NAMES[Math.round(S.params.amp_type)] : label;
+    const b = h(`<button class="blk ${id === "amp_on" ? "amp" : ""}" data-id="${id}" style="--bc:${c}">${nm}</button>`);
+    b.onclick = () => { setParam(id, S.params[id] > .5 ? 0 : 1, true); b.classList.toggle("on"); };
+    chain.append(b);
   });
-  el.append(list);
-  const s = $("#pSearch"); s.oninput = () => { presetFilter = s.value; const pos = s.selectionStart; renderPresets(); const n = $("#pSearch"); n.focus(); n.setSelectionRange(pos, pos); };
+  hero.querySelector("div:nth-child(2)").append(chain);
+  el.append(hero);
+  const hs = $("#hSave", hero); if (hs) hs.onclick = async () => { await api("preset", { action: "save", name: cur.name }); toast("Saved " + cur.name); };
+  $("#hSaveAs", hero).onclick = () => savePresetAs();
+  // bank bar
+  const nb = bankCount();
+  const bar = h(`<div class="bankbar"><button class="btn arrow" id="bPrev">&#8249;</button><div><div class="bname">BANK ${bank + 1}</div><div class="bankdots"></div></div><button class="btn arrow" id="bNext">&#8250;</button>
+    <div class="filters"><button data-f="all">ALL</button><button data-f="fav">&#9733; FAVOURITES</button><button data-f="user">MINE</button></div></div>`);
+  for (let i = 0; i < nb; i++) bar.querySelector(".bankdots").append(h(`<i class="${i === bank ? "on" : presets.some(p => Math.floor(p.slot / 8) === i) ? "has" : ""}"></i>`));
+  bar.querySelectorAll(".filters button").forEach(b => { b.classList.toggle("on", b.dataset.f === presetFilter); b.onclick = () => { presetFilter = b.dataset.f; renderPresets(); }; });
+  $("#bPrev", bar).onclick = () => { bank = (bank - 1 + nb) % nb; renderPresets(); };
+  $("#bNext", bar).onclick = () => { bank = (bank + 1) % nb; renderPresets(); };
+  el.append(bar);
+  if (moving) el.append(h(`<div class="panel row" style="margin-bottom:12px"><span class="grow">Moving <b style="color:#fff">${esc(presets[moving.index]?.name)}</b>: tap a slot (any bank) to put it there.</span><button class="btn sm" id="mvCancel">Cancel</button></div>`));
+  const mc = $("#mvCancel", el); if (mc) mc.onclick = () => { moving = null; renderPresets(); };
+  // grid
+  const grid = h(`<div class="pgrid"></div>`);
+  if (presetFilter === "all") {
+    for (let k = 0; k < 8; k++) {
+      const slot = bank * 8 + k, idx = presets.findIndex(p => p.slot === slot);
+      grid.append(idx >= 0 ? tileFor(idx) : emptyTile(slot));
+    }
+  } else {
+    const list = presets.map((p, i) => [p, i]).filter(([p]) => presetFilter === "fav" ? p.fav : !p.factory).sort((a, b) => a[0].slot - b[0].slot);
+    if (!list.length) grid.append(h(`<div class="panel empty" style="grid-column:1/-1">${presetFilter === "fav" ? "No favourites yet: long-press a preset and tap the star." : "No presets of your own yet: tap an empty slot to save one."}</div>`));
+    list.forEach(([, i]) => grid.append(tileFor(i)));
+  }
+  // swipe between banks
+  let sx = null;
+  grid.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
+  grid.addEventListener("touchend", e => { if (sx === null || presetFilter !== "all") return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 70) { bank = (bank + (dx < 0 ? 1 : nb - 1)) % nb; renderPresets(); } });
+  el.append(grid);
+  el.append(h(`<div class="muted" style="margin-top:14px;text-align:center">Tap to load · long-press to rename, colour, move or delete · swipe for more banks</div>`));
+}
+function tileFor(i) {
+  const p = presets[i], pc = pColour(p), on = p.summary?.on || [];
+  const t = h(`<button class="tile ${i === S.presetIndex ? "cur" : ""} ${moving && moving.index === i ? "moving" : ""}" style="--pc:${pc}">
+    <div class="slot">${p.slot >= 0 ? slotName(p.slot) : ""}</div><div class="tname">${esc(p.name)}</div>
+    ${i === S.presetIndex ? '<span class="live">LIVE</span>' : ""}${p.fav ? '<span class="fav">&#9733;</span>' : ""}
+    <div class="amp">${AMP_NAMES[p.summary?.amp ?? 0]}${p.factory ? " · FACTORY" : ""}</div><div class="dots"></div></button>`);
+  CHAIN.forEach(([id, , c]) => t.querySelector(".dots").append(h(`<i class="${on.includes(id) ? "on" : ""}" style="--bc:${c}"></i>`)));
+  let timer = null, long = false;
+  const down = () => { long = false; timer = setTimeout(() => { long = true; openSheet(i); }, 480); };
+  const up = () => clearTimeout(timer);
+  t.addEventListener("pointerdown", down); t.addEventListener("pointerup", up); t.addEventListener("pointerleave", up); t.addEventListener("pointercancel", up);
+  t.addEventListener("contextmenu", e => { e.preventDefault(); openSheet(i); });
+  t.onclick = async () => {
+    if (long) return;
+    if (moving) { await api("preset", { action: "move", index: moving.index, slot: p.slot }); moving = null; toast("Moved"); return; }
+    await api("preset", { action: "load", index: i });
+  };
+  return t;
+}
+function emptyTile(slot) {
+  const t = h(`<button class="tile empty"><div class="slot">${slotName(slot)}</div><div class="plus">${moving ? "MOVE HERE" : "+ SAVE CURRENT SOUND"}</div></button>`);
+  t.onclick = async () => {
+    if (moving) { await api("preset", { action: "move", index: moving.index, slot }); moving = null; toast("Moved"); return; }
+    const name = prompt(`Save the current sound to ${slotName(slot)} as`, ""); if (!name) return;
+    await api("preset", { action: "saveTo", slot, name }); toast(`Saved to ${slotName(slot)}`);
+  };
+  return t;
+}
+function closeSheet() { $("#sheet").classList.remove("on"); $("#sheetBg").classList.remove("on"); }
+$("#sheetBg").onclick = closeSheet;
+function openSheet(i) {
+  const p = presets[i], pc = pColour(p), sh = $("#sheet");
+  sh.innerHTML = "";
+  sh.append(h(`<div class="grab"></div>`));
+  sh.append(h(`<div class="row"><div class="slotbig" style="--pc:${pc};width:58px;height:58px;font-size:22px;border-radius:14px">${p.slot >= 0 ? slotName(p.slot) : ""}</div>
+    <div class="grow"><div class="big">${esc(p.name)}</div><div class="muted">${p.factory ? "Factory preset" : "Your preset"} · ${AMP_NAMES[p.summary?.amp ?? 0]}</div></div>
+    <button class="star ${p.fav ? "on" : ""}" id="shFav" style="font-size:30px">&#9733;</button></div>`));
+  sh.append(h(`<div class="muted" style="margin-top:16px">COLOUR</div>`));
+  const sw = h(`<div class="swatches"></div>`);
+  SWATCHES.forEach(c => { const b = h(`<button style="background:${c};color:${c}" class="${c === pc ? "on" : ""}"></button>`); b.onclick = async () => { await api("preset", { action: "colour", index: i, colour: c }); closeSheet(); }; sw.append(b); });
+  sh.append(sw);
+  const r1 = h(`<div class="row"><button class="btn gold" id="shLoad">Load</button><button class="btn" id="shMove">Move to another slot</button></div>`);
+  sh.append(r1);
+  if (!p.factory) sh.append(h(`<div class="row" style="margin-top:10px"><button class="btn" id="shRen">Rename</button><button class="btn" id="shOver">Overwrite with current sound</button><button class="btn danger" id="shDel">Delete</button></div>`));
+  $("#shFav", sh).onclick = async () => { await api("preset", { action: "fav", index: i }); closeSheet(); };
+  $("#shLoad", sh).onclick = async () => { await api("preset", { action: "load", index: i }); closeSheet(); };
+  $("#shMove", sh).onclick = () => { moving = { index: i }; closeSheet(); renderPresets(); };
+  const ren = $("#shRen", sh); if (ren) ren.onclick = async () => { const n = prompt("Rename preset", p.name); if (n) await api("preset", { action: "rename", index: i, name: n }); closeSheet(); };
+  const ov = $("#shOver", sh); if (ov) ov.onclick = async () => { if (!confirm(`Replace "${p.name}" with the sound you're hearing now?`)) return; await api("preset", { action: "save", name: p.name }); toast("Saved " + p.name); closeSheet(); };
+  const del = $("#shDel", sh); if (del) del.onclick = async () => { if (!confirm(`Delete "${p.name}"?`)) return; await api("preset", { action: "delete", index: i }); closeSheet(); };
+  $("#sheetBg").classList.add("on"); sh.classList.add("on");
 }
 
 // ---------- SONGS ----------
