@@ -164,7 +164,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NexusProcessor::createLayout
     l.add (std::make_unique<F> (juce::ParameterID { "geq_high", 1 }, "Global High", db12, 0.0f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
     l.add (std::make_unique<F> (juce::ParameterID { "geq_lowcut", 1 }, "Global Low Cut", juce::NormalisableRange<float> (20, 300, 1, 0.5f), 20.0f, juce::AudioParameterFloatAttributes().withLabel ("Hz")));
     l.add (std::make_unique<F> (juce::ParameterID { "geq_highcut", 1 }, "Global High Cut", juce::NormalisableRange<float> (3000, 20000, 10, 0.5f), 20000.0f, juce::AudioParameterFloatAttributes().withLabel ("Hz")));
-    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "in_chan", 1 }, "Input Channel", juce::StringArray { "Input 1", "Input 2", "Both" }, 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "in_chan", 1 }, "Input Channel", juce::StringArray { "Input 1", "Input 2", "Both", "Auto" }, 3));
     return l;
 }
 
@@ -288,7 +288,19 @@ void NexusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         int tunerCount = 0;
         for (int i = 0; i < n; ++i)
         {
-            float x = numIn >= 2 && r != nullptr ? (chan == 0 ? l[i] : chan == 1 ? r[i] : 0.5f * (l[i] + r[i])) : (numIn >= 1 ? l[i] : 0.0f);
+            float x = numIn >= 1 ? l[i] : 0.0f;
+            if (numIn >= 2 && r != nullptr)
+            {
+                if (chan == 3)      // Auto: follow whichever input the guitar is actually plugged into
+                {
+                    const float a = std::abs (l[i]), b = std::abs (r[i]);
+                    autoEnv[0] = std::max (a, autoEnv[0] * 0.9999f); autoEnv[1] = std::max (b, autoEnv[1] * 0.9999f);
+                    const int other = 1 - autoChan;
+                    if (autoEnv[other] > 0.003f && autoEnv[other] > 4.0f * autoEnv[autoChan]) autoChan = other;
+                    x = autoChan == 0 ? l[i] : r[i];
+                }
+                else x = chan == 0 ? l[i] : chan == 1 ? r[i] : 0.5f * (l[i] + r[i]);
+            }
             x *= inGain.next();
             inPeak = std::max (inPeak, std::abs (x));
             if (tunerOn && ++tunerPhase >= tunerDecimation) { tunerPhase = 0; if (tunerCount < (int) tunerScratch.size()) tunerScratch[(size_t) tunerCount++] = (float) tunerLp.lp (x); }

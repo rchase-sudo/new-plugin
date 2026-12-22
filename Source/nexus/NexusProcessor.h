@@ -91,7 +91,8 @@ public:
     void clearCC (int row, int col, int param);
     std::atomic<bool> learning { false };
     std::atomic<float> cpuLoad { 0.0f };
-    std::atomic<int> paramRev { 0 };               // bumped when MIDI moves a parameter
+    std::atomic<int> paramRev { 0 };
+    float autoEnv[2] { 0.0f, 0.0f }; int autoChan = 0;      // Auto input (audio thread)               // bumped when MIDI moves a parameter
     /** Bumped whenever the rig, preset, song or section changes (editor + iPad refresh). */
     std::atomic<int> changeCount { 0 };
     void edited() { ++changeCount; modified = true; }

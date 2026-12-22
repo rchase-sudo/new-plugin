@@ -136,7 +136,7 @@ target_link_libraries(ApolloTrinity
 
 # ---------------------------------------------------------------------------
 # Apollo Nexus: modular modeler (own version number and update channel)
-set(NEXUS_VERSION 0.3.1)
+set(NEXUS_VERSION 0.3.2)
 juce_add_plugin(ApolloNexus
     VERSION ${NEXUS_VERSION}
     COMPANY_NAME "Apollo Development LLC"

@@ -1280,6 +1280,12 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         m.addItem (2, "iPad remote...");
         m.addItem (3, "Open song editor in browser");
         if (audioStatus().standalone) m.addItem (9, "Audio and MIDI settings...");
+        {
+            juce::PopupMenu in; const int cur = juce::roundToInt (proc.apvts.getRawParameterValue ("in_chan")->load());
+            in.addItem (20 + 3, "Auto (whichever input you plug into)", true, cur == 3);
+            in.addItem (20 + 0, "Input 1", true, cur == 0); in.addItem (20 + 1, "Input 2", true, cur == 1); in.addItem (20 + 2, "Both", true, cur == 2);
+            m.addSubMenu ("Guitar input", in);
+        }
         m.addItem (6, "Global EQ...");
         m.addItem (7, "MIDI controls...");
         m.addItem (8, "Credits...");
@@ -1299,6 +1305,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             else if (r == 3) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
             else if (r == 6) openGlobalEq();
             else if (r == 9) openAudioSettings();
+            else if (r >= 20 && r <= 23) { if (auto* prm = proc.apvts.getParameter ("in_chan")) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) (r - 20))); }
             else if (r == 8)
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Credits",
                     "Apollo Nexus - Apollo Development LLC\n\n"

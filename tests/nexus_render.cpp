@@ -191,6 +191,17 @@ int main (int argc, char** argv)
             check (hi / std::max (1e-12, lo) > 0.3, "user IR (flat spike) passes highs a guitar cab would remove");
             const auto v = proc.chainVar(); proc.loadChain (v); check (proc.chain().at (0, 0)->userFile == f.getFullPathName(), "IR path is saved with the preset");
         }
+        // Auto input: guitar on input 2 only, then moved to input 1
+        {
+            proc.loadChain (juce::JSON::parse (R"({"routing":"series","rows":[{"slots":[null,null,null,null,null,null,null,null]}]})"));
+            check (juce::roundToInt (proc.apvts.getRawParameterValue ("in_chan")->load()) == 3, "guitar input defaults to Auto");
+            auto run = [&] (int ch) { juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0, e = 0; long n = 0;
+                for (int k = 0; k < 200; ++k) { b.clear(); for (int i = 0; i < bs; ++i) { b.setSample (ch, i, 0.1f * (float) std::sin (ph)); ph += 2 * juce::MathConstants<double>::pi * 196.0 / fs; }
+                    proc.processBlock (b, m); if (k > 100) for (int i = 0; i < bs; ++i) { e += b.getSample (0, i) * b.getSample (0, i); ++n; } }
+                return std::sqrt (e / n); };
+            const double r2 = run (1), r1 = run (0); printf ("      auto input: on input 2 -> %.4f, moved to input 1 -> %.4f\n", r2, r1);
+            check (r2 > 0.02 && r1 > 0.02, "Auto follows the input the guitar is on");
+        }
         printf ("cpu %.1f%%\n%s\n", proc.cpuLoad.load() * 100.0f, fails == 0 ? "ALL PASS" : "FAILURES");
         return fails;
     }
@@ -280,6 +291,33 @@ int main (int argc, char** argv)
             check (! proc.tunerActive.load() && proc.tunerEngine.hz.load() == 0.0f, "and close it");
         }
         printf ("%s\n", fails == 0 ? "ALL PASS" : "FAILURES");
+        return fails;
+    }
+
+    if (mode == "real")      // what a real interface does: small and odd buffer sizes, every factory rig
+    {
+        int fails = 0;
+        for (const double fs : { 44100.0, 48000.0, 96000.0 })
+            for (const int bs : { 32, 64, 96, 128, 480, 512, 1024 })
+            {
+                proc.setPlayConfigDetails (2, 2, fs, bs); proc.prepareToPlay (fs, bs);
+                for (int pi = 0; pi < (int) proc.presets.entries.size(); ++pi)
+                {
+                    proc.loadPreset (pi);
+                    juce::AudioBuffer<float> b (2, bs); juce::MidiBuffer m; double ph = 0, e = 0; long n = 0; bool bad = false;
+                    const int blocks = (int) (0.6 * fs / bs);
+                    for (int k = 0; k < blocks; ++k)
+                    {
+                        for (int i = 0; i < bs; ++i) { const float x = 0.1f * (float) std::sin (ph); ph += 2 * juce::MathConstants<double>::pi * 196.0 / fs; b.setSample (0, i, x); b.setSample (1, i, x); }
+                        proc.processBlock (b, m);
+                        if (k > blocks / 2) for (int i = 0; i < bs; ++i) { const float v = b.getSample (0, i); bad = bad || ! std::isfinite (v); e += v * v; ++n; }
+                    }
+                    const double db = 10.0 * std::log10 (std::max (1e-12, e / std::max (1L, n)));
+                    if (bad || db < -50.0) { ++fails; printf ("SILENT/BAD  fs %.0f bs %d  %-22s %.1f dB  meterIn %.3f\n", fs, bs, proc.presets.entries[(size_t) pi].name.toRawUTF8(), db, proc.meterIn.load()); }
+                }
+                proc.releaseResources();
+            }
+        printf ("%s (%d silent)\n", fails == 0 ? "ALL PASS" : "FAILURES", fails);
         return fails;
     }
 

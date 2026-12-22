@@ -1,1 +1,1 @@
-{"notes": "Audio status in the header: it now says when the input is muted or no audio device is chosen, and one click fixes it. Audio and MIDI settings are also in the ... menu.", "minimum": ""}
+{"notes": "Guitar input is now automatic: Nexus follows whichever interface input you plug into. Choose it by hand under ... > Guitar input.", "minimum": ""}
