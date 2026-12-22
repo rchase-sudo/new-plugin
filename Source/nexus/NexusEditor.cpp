@@ -1,6 +1,42 @@
 #include "NexusEditor.h"
 #include "../dsp/PitchDetector.h"
 #include "BinaryData.h"
+#if APOLLO_STANDALONE_UI
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
+namespace
+{
+/** What the standalone app's audio device is doing, so the header can say why there is no sound. */
+struct AudioStatus { bool standalone = false, hasDevice = false, hasInput = false, muted = false; juce::String name; };
+AudioStatus audioStatus()
+{
+    AudioStatus a;
+   #if APOLLO_STANDALONE_UI
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        if (auto* h = juce::StandalonePluginHolder::getInstance())
+        {
+            a.standalone = true;
+            a.muted = (bool) h->getMuteInputValue().getValue();
+            if (auto* d = h->deviceManager.getCurrentAudioDevice())
+            { a.hasDevice = true; a.name = d->getName(); a.hasInput = d->getActiveInputChannels().countNumberOfSetBits() > 0; }
+        }
+   #endif
+    return a;
+}
+void openAudioSettings()
+{
+   #if APOLLO_STANDALONE_UI
+    if (juce::JUCEApplicationBase::isStandaloneApp()) if (auto* h = juce::StandalonePluginHolder::getInstance()) h->showAudioSettingsDialog();
+   #endif
+}
+void unmuteInput()
+{
+   #if APOLLO_STANDALONE_UI
+    if (juce::JUCEApplicationBase::isStandaloneApp()) if (auto* h = juce::StandalonePluginHolder::getInstance()) h->getMuteInputValue().setValue (false);
+   #endif
+}
+}
 
 namespace nexus
 {
@@ -235,6 +271,14 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         setOpaque (true);
         for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &seriesBtn, &parallelBtn, &dualBtn, &tunerBtn, &menuBtn, &updateBtn, &tDown, &tUp, &removeBtn, &bypassBtn, &replaceBtn, &tapBtn, &irBtn })
             addAndMakeVisible (b);
+        addChildComponent (audioBtn);
+        audioBtn.onClick = [this]
+        {
+            const auto a = audioStatus();
+            if (a.hasDevice && a.hasInput && a.muted) unmuteInput(); else openAudioSettings();
+            refreshAudioStatus();
+        };
+        refreshAudioStatus();
         dualBtn.setButtonText ("2 + 2"); dualBtn.setTooltip ("Two rigs side by side: A into B, blended with C into D");
         dualBtn.onClick = [this] { proc.setRouting (Chain::dual); rebuild(); };
         tapBtn.setButtonText ("TAP"); tapBtn.onClick = [this] { proc.tapTempo(); repaint (860, 76, 130, 32); };
@@ -329,6 +373,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         tunerBtn.setBounds (656, 80, 74, 24); tDown.setBounds (742, 80, 26, 24); tUp.setBounds (836, 80, 26, 24);
         updateBtn.setBounds (872, 50, 110, 20);
         tapBtn.setBounds (872, 80, 44, 24);
+        audioBtn.setBounds (1062, 40, 150, 20);
         inKnob.setBounds (232, 22, 60, 60); outKnob.setBounds (988, 22, 60, 60);
         auto pa = panelArea();
         bypassBtn.setBounds (pa.getX() + 20, pa.getBottom() - 44, 86, 28);
@@ -441,6 +486,18 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             for (int i = 0; i < juce::jmin (2, addr.size()); ++i)
                 g.drawText (addr[i].fromFirstOccurrenceOf ("//", false, false), sr.withTrimmedTop (14.0f + 14.0f * (float) i).withHeight (14.0f), juce::Justification::left);
         }
+    }
+
+    void refreshAudioStatus()
+    {
+        const auto a = audioStatus();
+        audioBtn.setVisible (a.standalone);
+        if (! a.standalone) return;
+        const bool bad = ! a.hasDevice || ! a.hasInput || a.muted;
+        audioBtn.setButtonText (! a.hasDevice ? "NO AUDIO DEVICE - CLICK" : ! a.hasInput ? "NO INPUT CHOSEN - CLICK" : a.muted ? "INPUT MUTED - CLICK" : a.name.substring (0, 22));
+        audioBtn.setColour (juce::TextButton::buttonColourId, bad ? Colour (0xffb3261e) : Colour (0xff12141c));
+        audioBtn.setColour (juce::TextButton::textColourOffId, bad ? Colours::white : ui::dim);
+        audioBtn.setTooltip (bad ? "Nexus is not getting your guitar. Click to fix." : "Audio device. Click for audio and MIDI settings.");
     }
 
     void paintScenes (Graphics& g)
@@ -1222,6 +1279,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         m.addItem (1, "Presets...");
         m.addItem (2, "iPad remote...");
         m.addItem (3, "Open song editor in browser");
+        if (audioStatus().standalone) m.addItem (9, "Audio and MIDI settings...");
         m.addItem (6, "Global EQ...");
         m.addItem (7, "MIDI controls...");
         m.addItem (8, "Credits...");
@@ -1240,6 +1298,7 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
             }
             else if (r == 3) { if (const int prt = proc.getRemotePort(); prt > 0) juce::URL ("http://localhost:" + juce::String (prt)).launchInDefaultBrowser(); }
             else if (r == 6) openGlobalEq();
+            else if (r == 9) openAudioSettings();
             else if (r == 8)
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Credits",
                     "Apollo Nexus - Apollo Development LLC\n\n"
@@ -1276,12 +1335,13 @@ struct NexusEditor::Content final : public juce::Component, private juce::Timer
         else for (auto* pc : controls) pc->refresh();
         if (const bool want = proc.tunerActive.load(); want != tunerOn) setTuner (want);
         if (const int pr = proc.paramRev.load(); pr != seenParamRev) { seenParamRev = pr; for (auto* pc : controls) pc->repaint(); }
+        if (tick % 15 == 0) refreshAudioStatus();
         if (++tick % 10 == 0) { repaint (0, 0, W, 112); repaint (0, 116, W, 336); saveBtn.setToggleState (proc.modified, juce::dontSendNotification); }
     }
 
     NexusProcessor& proc;
     ui::Look look;
-    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, dualBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn, tapBtn, irBtn;
+    juce::TextButton prevBtn, nextBtn, saveBtn, seriesBtn, parallelBtn, dualBtn, tunerBtn, menuBtn, updateBtn, tDown, tUp, removeBtn, bypassBtn, replaceBtn, tapBtn, irBtn, audioBtn;
     std::unique_ptr<juce::FileChooser> chooser;
     int hoverScene = -1, seenParamRev = 0;
     juce::Slider inKnob, outKnob;

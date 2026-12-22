@@ -136,7 +136,7 @@ target_link_libraries(ApolloTrinity
 
 # ---------------------------------------------------------------------------
 # Apollo Nexus: modular modeler (own version number and update channel)
-set(NEXUS_VERSION 0.3.0)
+set(NEXUS_VERSION 0.3.1)
 juce_add_plugin(ApolloNexus
     VERSION ${NEXUS_VERSION}
     COMPANY_NAME "Apollo Development LLC"
@@ -161,7 +161,7 @@ set(NEXUS_DEFS
     APOLLO_APP_NAME="Apollo Nexus" APOLLO_UPDATE_CHANNEL="nexus-updates" APOLLO_INSTALLER_PREFIX="ApolloNexus-Setup-"
     APOLLO_SONGS_FOLDER="Apollo Nexus Songs" APOLLO_REMOTE_PAGE="nexus_html")
 target_compile_definitions(ApolloNexus PUBLIC
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=0
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=0 APOLLO_STANDALONE_UI=1
     ${NEXUS_DEFS})
 target_link_libraries(ApolloNexus
     PRIVATE ApolloData ApolloNam juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_cryptography
