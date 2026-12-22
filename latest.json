@@ -1,0 +1,11 @@
+{
+  "version": "0.3.2",
+  "url": "https://raw.githubusercontent.com/rchase-sudo/new-plugin/nexus-updates/ApolloNexus-Setup-0.3.2.exe",
+  "sha256": "ca343fbfc3f187f95ffadf05699cf78e1a169eaece2ac8443f23d6613badcf75",
+  "mac": {
+    "url": "https://raw.githubusercontent.com/rchase-sudo/new-plugin/nexus-updates/ApolloNexus-0.3.2.pkg",
+    "sha256": "6b4a261b7db3c0d2bcb5c13ada4e8e972e8c30a3ac241d29c973035f43a4bbf8"
+  },
+  "notes": "Guitar input is now automatic: Nexus follows whichever interface input you plug into. Choose it by hand under ... > Guitar input.",
+  "minimum": ""
+}
